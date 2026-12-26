@@ -4,7 +4,15 @@
 
 The team prefers Vue 3. TypeScript makes component inputs and API states explicit. A composable owns the health request and cancellation so that rendering stays separate from network behavior.
 
-Go with chi keeps HTTP routing small and lets future workers share business rules with the API. PHP with Laravel offers more queue machinery out of the box. With Go we take responsibility for scheduling, shutdown and recovery tests. Only the API process exists at M1.
+Go with chi keeps HTTP routing small and lets future workers share business rules with the API. PHP with Laravel offers more queue machinery out of the box. With Go we take responsibility for scheduling, shutdown and recovery tests.
+
+## Database initialization and sample history
+
+Run golang-migrate and the demo seed from one short-lived Go command before starting the API. An image initialization script would only run on an empty volume. Versioned migrations can also upgrade an existing volume. The SQL ships in the binary, so a checkout needs no host migration tool.
+
+Store the unique seed marker, users and events in one transaction. Concurrent starts compete for the same marker. On failure the marker rolls back, allowing another attempt. Re-running the seed preserves consent changes and event timestamps. It will not restore manually deleted fixtures.
+
+Anchor relative event ages to the first seed transaction. Use explicit examples for boundary cases and deterministic generated rows for volume. Event history supports repeated events and both orders of cart and purchase. The index groups each user's events by type and time for future existence checks. Query performance still needs measurement against the actual segment queries.
 
 ## PostgreSQL owns durable work, Redis coordinates rate limits
 
@@ -15,6 +23,8 @@ PostgreSQL and Redis run in Compose. The delivery design below is agreed but has
 - A Redis outage must pause dispatch. Verify restart behavior and actual provider request timing across workers and retries before claiming a rate guarantee. A reservation alone cannot prove when a paused worker will send.
 
 ## Local execution and test scope
+
+Separate process liveness from readiness. Compose checks `/api/live` so the UI can still start and explain a Redis outage. The badge uses `/api/health` and reports the most recent PostgreSQL and Redis checks. Parallel pings share one second to bound latency even when both fail. The response exposes only service names and boolean results. Each open tab adds two pings every ten seconds, a trade-off for automatic recovery feedback.
 
 Use a single local entry point through Vite's API proxy. This avoids a separate development CORS setup. Rebuild the images to pick up source changes. Vite is a development server.
 

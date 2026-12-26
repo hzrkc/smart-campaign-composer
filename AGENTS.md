@@ -15,8 +15,9 @@ Use English for code, comments, UI, repository documentation and commits. Discus
 
 ## Target architecture
 
-The M1 scaffold runs the Vue UI and Go health endpoint. PostgreSQL and Redis start independently. The remaining boundaries below guide future work.
+The Vue UI and Go health endpoint run after database initialization. Redis starts independently. Campaign execution and delivery are planned.
 
+- Keep `/api/live` independent of external services. The UI uses `/api/health` for readiness. Check both PostgreSQL and Redis with a shared deadline and return only their availability.
 - Vue 3 and TypeScript present the draft and progress. The Go API owns validation, preview and approval. Go workers share the domain rules. A separate mock HTTP provider simulates SMS and email delivery.
 - Keep Go HTTP handlers limited to request parsing and response formatting. Separate business rules from database access.
 - Give each major Vue screen section its own component. Keep API calls and SSE lifecycles in composables.
@@ -41,7 +42,8 @@ The M1 scaffold runs the Vue UI and Go health endpoint. PostgreSQL and Redis sta
 ## Verification and delivery
 
 - From the repository root, run `docker compose up` for local use or `docker compose up --build` after code changes. Run `make test` for Go tests, Vue tests, type checking and a frontend build. See README.md for the Docker-only equivalent.
-- Keep defaults keyless. Use synthetic seed data and a mock LLM when those features land. Keep ANTHROPIC_API_KEY out of tracked files and logs.
+- Apply schema changes through new versioned SQL migrations. Keep demo seeding repeatable without resetting consent or moving event timestamps. Run database tests only against the dedicated test database.
+- Keep defaults keyless. Use synthetic data and default to a mock LLM when the adapter lands. Keep ANTHROPIC_API_KEY out of tracked files and logs.
 - Keep the default suite browser-free. Cover backend and frontend logic, integration with real PostgreSQL and Redis, deterministic AI evaluations, provider faults and API end-to-end behavior. Run Playwright separately before delivery.
 - Use independently derived expected audiences and provider observations. Separate mock results, live Claude evidence and the owner's manual review. Report only checks actually run. Identify unverified behavior and known limitations.
 - Keep setup and limitations in README.md, significant decisions and alternatives in DECISIONS.md, and working rules here. Update affected documents with behavior changes. The private review vault is optional local context and must stay out of Git.

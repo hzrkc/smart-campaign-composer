@@ -1,20 +1,68 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"log"
 	"net/http"
+	"os"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
+
+	"smartcampaigncomposer/internal/health"
 	"smartcampaigncomposer/internal/httpapi"
 )
 
 func main() {
+	if err := run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run() error {
+	handler, closeClients, err := newHandler(os.Getenv("DATABASE_URL"), os.Getenv("REDIS_ADDR"))
+	if err != nil {
+		return err
+	}
+	defer closeClients()
+
 	server := &http.Server{
 		Addr:              ":8080",
-		Handler:           httpapi.NewRouter(),
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
 	log.Printf("API listening on %s", server.Addr)
-	log.Fatal(server.ListenAndServe())
+	return server.ListenAndServe()
+}
+
+func newHandler(databaseURL, redisAddr string) (http.Handler, func(), error) {
+	if databaseURL == "" || redisAddr == "" {
+		return nil, nil, errors.New("DATABASE_URL and REDIS_ADDR are required")
+	}
+	db, err := pgxpool.New(context.Background(), databaseURL)
+	if err != nil {
+		return nil, nil, err
+	}
+	cache := redis.NewClient(&redis.Options{
+		Addr:                  redisAddr,
+		ContextTimeoutEnabled: true,
+		DialTimeout:           health.Timeout,
+		ReadTimeout:           health.Timeout,
+		WriteTimeout:          health.Timeout,
+		DialerRetries:         1,
+		MaxRetries:            -1,
+	})
+	checker := health.Checker{
+		Postgres: db.Ping,
+		Redis: func(ctx context.Context) error {
+			return cache.Ping(ctx).Err()
+		},
+	}
+	return httpapi.NewRouter(checker), func() {
+		db.Close()
+		_ = cache.Close()
+	}, nil
 }

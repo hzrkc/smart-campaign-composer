@@ -1,19 +1,36 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+
+	"smartcampaigncomposer/internal/health"
 )
 
-func NewRouter() http.Handler {
+func NewRouter(checker health.Checker) http.Handler {
 	router := chi.NewRouter()
-	router.Get("/api/health", health)
+	router.Get("/api/live", func(w http.ResponseWriter, _ *http.Request) {
+		writeHealth(w, http.StatusOK, "ok", nil)
+	})
+	router.Get("/api/health", func(w http.ResponseWriter, r *http.Request) {
+		checks := checker.Check(r.Context())
+		if !checks.Postgres || !checks.Redis {
+			writeHealth(w, http.StatusServiceUnavailable, "unavailable", &checks)
+			return
+		}
+		writeHealth(w, http.StatusOK, "ok", &checks)
+	})
 	return router
 }
 
-func health(w http.ResponseWriter, _ *http.Request) {
+func writeHealth(w http.ResponseWriter, code int, status string, checks *health.Checks) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write([]byte(`{"status":"ok"}`))
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(struct {
+		Status string         `json:"status"`
+		Checks *health.Checks `json:"checks,omitempty"`
+	}{status, checks})
 }
