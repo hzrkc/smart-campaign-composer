@@ -44,6 +44,12 @@ Use one text block in the [Claude stream](https://platform.claude.com/docs/en/bu
 
 Require either a status-only clarification or a complete draft. Reject duplicate, unknown and missing fields. Reuse the segment parser and validate templates and personalized copy on reachable channels. Resolve generated city names against the original PostgreSQL values using trimmed NFC, Turkish lowercase and explicit Turkish-to-ASCII aliases. Unknown names and collisions require clarification, even on an exact spelling. Never use fuzzy matches or drop a city filter. Direct preview and content validation retain exact city matching.
 
+## Audience preview in Vue
+
+Use `fetch` to POST the brief and read SSE from the response. Native `EventSource` cannot submit the JSON body. Decode UTF-8 incrementally and buffer incomplete frames across reads. Show the provider from `start` and keep deltas out of targeting. Only a well-formed `complete` triggers preview. EOF before a terminal event is an error.
+
+Brief edits and new generations invalidate both requests. Abort on cancellation or unmount and check request IDs before updating the UI because responses can already be queued. Client deadlines of 65 seconds for generation and six seconds for preview allow for the server deadlines. Refresh and retry reuse the completed segment to avoid another model call. A failed preview never displays zero counts.
+
 ## Evaluating campaign proposals
 
 Use hand-labeled briefs and deterministic checks in the default suite. The Mock covers its two demo patterns and refusal paths. Replayed JSON exercises additional cases without teaching the Mock the expected answers. The optional Claude smoke run uses the same scorer and a six-case subset. Keep live costs and variable model behavior outside the default test gate. Identify the prompt by the first 12 hexadecimal digits of SHA-256 over the system prompt, one LF and the embedded schema bytes.

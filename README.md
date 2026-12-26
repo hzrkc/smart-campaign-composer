@@ -1,6 +1,6 @@
 # Smart Campaign Composer
 
-The local workspace runs a Vue 3 brief editor, a Go API, PostgreSQL and Redis. Use the API to generate a draft, preview a synthetic audience and validate personalized content.
+The Vue 3 composer turns a brief into a draft and previews its synthetic audience. The Go API validates targeting and personalized content. PostgreSQL and Redis run locally.
 
 ## Run locally
 
@@ -12,7 +12,13 @@ docker compose up
 
 Open [the composer](http://127.0.0.1:8080). No `.env`, API key, host Go or Node installation is required. Set `APP_PORT` if port 8080 is busy. Only the frontend binds to the host, on loopback. The database password in Compose is for local development only.
 
-Select **Try Turkish example**, replace the brief with **Çağrı** and check that the counter reads 5.
+The composer follows your system theme until you choose a mode using the moon or sun next to API status. The browser remembers your choice when local storage is available. Switching themes preserves the current brief and preview.
+
+Use synthetic briefs. With an API key, generation sends the brief and city catalog to Anthropic and may incur charges unless you set `LLM_PROVIDER=mock` before startup.
+
+1. Select **Try Turkish example**, then **Generate campaign**. The provider badge shows Mock or Claude once the stream starts.
+2. Check the read-only targeting summary, matched users, SMS and email reach, planned messages and calculation time. **Refresh** recounts the same segment. **Retry** after a preview failure also skips generation.
+3. Edit the brief to clear the preview. In Mock mode, try `Berlin için hatırlatma gönder.` and generate again to see the city guidance.
 
 Use `docker compose ps` to inspect the services. Rebuild after source changes with `docker compose up --build`. Stop with `docker compose down`. The PostgreSQL volume survives shutdown.
 
@@ -44,7 +50,7 @@ Users 1–4 cover the four consent combinations. Users 5 and 6 bought after and 
 
 ## Preview an audience
 
-Send a JSON rule to `POST /api/segments/preview`. The endpoint is read-only and independent of the brief editor. For example, run this in PowerShell.
+The composer posts only the completed draft's segment to the read-only `POST /api/segments/preview` endpoint. To check a rule directly, run this in PowerShell.
 
 ```powershell
 $rule = '{"city":"İstanbul","events":[{"type":"add_to_cart","operator":"exists","days":30},{"type":"purchase","operator":"not_exists","days":30}]}'
@@ -82,7 +88,7 @@ Invoke-RestMethod -Method Post -Uri $uri -ContentType 'application/json; charset
 
 ## Generate a draft
 
-`POST /api/drafts/generate` accepts one JSON field, `brief`. Use up to 8 KiB of nonblank UTF-8 text in a request up to 16 KiB. The API streams a proposal without persisting a campaign or authorizing a send. The Vue editor is still local.
+`POST /api/drafts/generate` accepts one JSON field, `brief`. Use up to 8 KiB of nonblank UTF-8 text in a request up to 16 KiB. The API streams a proposal without persisting a campaign or authorizing a send. An interrupted stream shows an error and leaves the audience unset.
 
 | Configuration | Provider at startup |
 | --- | --- |
@@ -142,4 +148,4 @@ Offer checks are heuristics. `sms.unexpected_amount` flags an unauthorized amoun
 
 Vite serves the development UI and forwards `/api` to the Go service on the private Compose network. Readiness checks connectivity only. They do not verify campaign data or delivery behavior.
 
-The editor clears on reload. Browser integration for generation, the audience UI, approvals, worker, mock delivery and tracking are pending. The database contains only audience data and setup metadata. See [technical decisions](DECISIONS.md) for the planned boundaries.
+The editor clears on reload. The UI currently shows the audience preview only. Message editing, approval, workers, mock delivery and tracking are pending. The database contains only audience data and setup metadata. See [technical decisions](DECISIONS.md) for the planned boundaries.

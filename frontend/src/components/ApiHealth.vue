@@ -7,19 +7,19 @@ const { status, failedServices, check } = useApiHealth()
 <template>
   <button
     type="button"
-    class="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+    class="inline-flex items-center gap-2 rounded-full border border-line bg-panel px-3 py-1.5 text-xs font-medium text-muted hover:bg-inset"
     title="Check API connection"
     :disabled="status === 'checking'"
     @click="check()"
   >
     <span class="size-2 rounded-full" :class="{
       'bg-emerald-500': status === 'online',
-      'bg-amber-500': status === 'checking',
-      'bg-rose-500': status === 'unavailable',
+      'bg-warning-soft0': status === 'checking',
+      'bg-danger-soft0': status === 'unavailable',
     }"></span>
     <span role="status">
       API {{ status }}
-      <span v-if="status === 'unavailable' && failedServices.length" class="block text-rose-700">
+      <span v-if="status === 'unavailable' && failedServices.length" class="block text-danger">
         {{ failedServices.join(', ') }}
       </span>
     </span>

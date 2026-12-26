@@ -1,9 +1,27 @@
 @import "tailwindcss";
 
+@theme {
+  --color-panel: light-dark(#fff, #181f30);
+  --color-inset: light-dark(#f8fafc, #222b40);
+  --color-line: light-dark(#e2e8f0, #323e55);
+  --color-ink: light-dark(#161a39, #eef2ff);
+  --color-muted: light-dark(#475569, #bac6db);
+  --color-hint: light-dark(#64748b, #9baac4);
+  --color-accent: light-dark(#4338ca, #bec0ff);
+  --color-accent-soft: light-dark(#eef2ff, #2b3156);
+  --color-accent-hover: light-dark(#e0e7ff, #393f70);
+  --color-warning: light-dark(#78350f, #ffda97);
+  --color-warning-soft: light-dark(#fffbeb, #312719);
+  --color-warning-line: light-dark(#fde68a, #745529);
+  --color-danger: light-dark(#9f1239, #ffb4c5);
+  --color-danger-soft: light-dark(#fff1f2, #361e2b);
+  --color-danger-line: light-dark(#fecdd3, #743449);
+}
+
 body {
   min-height: 100vh;
-  background: linear-gradient(155deg, #eff1ff 0%, #f8fafc 53%);
-  color: #161a39;
+  background: linear-gradient(155deg, light-dark(#eff1ff, #171b35), light-dark(#f8fafc, #0e1421) 53%);
+  color: var(--color-ink);
   font-family: "Segoe UI", system-ui, sans-serif;
 }
 
@@ -12,6 +30,6 @@ button:enabled {
 }
 
 :focus-visible {
-  outline: 2px solid #5046db;
+  outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }
