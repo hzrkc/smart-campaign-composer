@@ -123,6 +123,22 @@ func Render(text, name string) string {
 	return normalizeText(strings.ReplaceAll(text, firstName, name))
 }
 
+// ValidRendered checks the final wire copy without another substitution pass.
+func ValidRendered(channel string, subject *string, body string) bool {
+	valid := func(text string, limit int, multiline bool) bool {
+		return !invalidText(text, multiline) && strings.TrimSpace(text) != "" &&
+			!strings.ContainsAny(text, "{}") && text == normalizeText(text) &&
+			(limit == 0 || utf8.RuneCountInString(text) <= limit)
+	}
+	switch channel {
+	case "sms":
+		return subject == nil && valid(body, smsLimit, true)
+	case "email":
+		return subject != nil && valid(*subject, subjectLimit, false) && valid(body, 0, true)
+	}
+	return false
+}
+
 func invalidText(text string, multiline bool) bool {
 	return !utf8.ValidString(text) || strings.IndexFunc(text, func(r rune) bool {
 		return unicode.IsControl(r) && !(multiline && r == '\n')

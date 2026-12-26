@@ -27,6 +27,24 @@ services:
       retries: 5
       start_period: 3s
 
+  mock-provider:
+    build:
+      context: ./backend
+      target: mock-provider
+    environment:
+      DATABASE_URL: *database-url
+      MOCK_PROVIDER_SCENARIO: ${MOCK_PROVIDER_SCENARIO:-success}
+      MOCK_PROVIDER_DELAY_MS: ${MOCK_PROVIDER_DELAY_MS:-100}
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/live"]
+      interval: 5s
+      timeout: 2s
+      retries: 5
+      start_period: 3s
+
   seed:
     build:
       context: ./backend

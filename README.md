@@ -138,6 +138,35 @@ Mock supports the example above and simple reminders such as `IZMIR için hatır
 - Only `complete` supplies a validated draft with `segment`, `sms`, `email_subject` and `email_body`. All three templates use NFC and LF line endings. Its JSON can be posted directly to `/api/content/validate`.
 - `needs_clarification` signals ambiguous or unsupported input. `error` carries a fixed code for provider, validation or audience failures. A missing terminal event means the stream was interrupted. Discard partial output in all three cases.
 
+## Mock delivery provider
+
+Compose runs a private HTTP service at `http://mock-provider:8080`. It simulates acceptance only. It never contacts a carrier, reads pending jobs or sends a message. `GET /live` checks the process. The service is independent of `LLM_PROVIDER`.
+
+`POST /messages` accepts up to 1 MiB of JSON. Send `channel` (`sms` or `email`), `destination` and rendered `body`. Include `subject` only for email, where it is required. Use NFC text, LF line endings and no placeholders. Provide one stable `Idempotency-Key` per delivery, using 1–128 ASCII letters, digits or `._:-`. A different payload under the same key returns 409, even after an initial 429 or 500.
+
+Try the same synthetic request twice in PowerShell 7. With the defaults and a fresh key, expect 202 followed by 200 with the same `message_id`.
+
+```powershell
+$key = [guid]::NewGuid().ToString()
+1..2 | ForEach-Object {
+  docker compose exec -T mock-provider wget -S -O - --header 'Content-Type: application/json' --header "Idempotency-Key: $key" --post-data '{"channel":"sms","destination":"demo","body":"Merhaba"}' http://127.0.0.1:8080/messages
+}
+docker compose exec -T postgres psql -U composer -d composer -c "SELECT channel, received_at, outcome, message_id FROM mock_provider_attempts JOIN mock_provider_keys USING (key_hash) ORDER BY received_at DESC LIMIT 10"
+```
+
+Set `MOCK_PROVIDER_SCENARIO` in the shell or root `.env`, run `docker compose up -d mock-provider` and use a fresh key. `MOCK_PROVIDER_DELAY_MS` delays the response after the database commit (default 100, range 0–30000).
+
+| Scenario | First request | Same payload and key |
+| --- | --- | --- |
+| `success` (default) | 202 accepted | 200 replay |
+| `temporary` | 500 | 202, then 200 |
+| `permanent` | 422 | 422 while this mode is active |
+| `rate_seconds` | 429 with `Retry-After: 2` | 202, then 200 |
+| `rate_date` | 429 with an HTTP-date two seconds ahead | 202, then 200 |
+| `disconnect` | Accept and close before sending headers | 200 replay |
+
+Count attempts in `mock_provider_attempts` and unique acceptances in `mock_provider_keys WHERE accepted_at IS NOT NULL`. A key can exist before acceptance. Invalid requests and rolled-back writes leave no observation. Database failures return 503. The simulator emits backoff instructions. It does not enforce a sending rate.
+
 ## Test
 
 With Make installed, run `make test`. The backend runs `go vet ./...` before the Go tests. Tests use dedicated PostgreSQL and Redis containers with temporary storage and a fresh schema per database setup test. The suite also runs Vue tests, TypeScript checks and the Vite build. Compose mounts [the shared Unicode cases](tests/fixtures/unicode.json) read-only in both test containers. No running application or browser image is required.
@@ -169,4 +198,4 @@ Offer checks are heuristics. `sms.unexpected_amount` flags an unauthorized amoun
 
 Vite serves the development UI and forwards `/api` to the Go service on the private Compose network. Readiness checks connectivity only. They do not verify campaign data or delivery behavior.
 
-Drafts and edits clear on reload. Approved campaigns persist in PostgreSQL. The UI has no campaign history yet. Workers, consent rechecks at dispatch, mock delivery and tracking are pending. See [technical decisions](DECISIONS.md).
+Drafts and edits clear on reload. Approved campaigns persist in PostgreSQL. The UI has no campaign history yet. Workers, consent rechecks at dispatch and tracking are pending. The mock provider is available for direct tests. See [technical decisions](DECISIONS.md).

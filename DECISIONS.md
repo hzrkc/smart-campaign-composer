@@ -90,6 +90,14 @@ PostgreSQL and Redis run in Compose. Approval creates pending jobs. Dispatch and
 - Coordinate SMS and email pacing independently in Redis. This keeps frequent coordination off the durable write path. A PostgreSQL-only design would use fewer services. We have no measurement showing a database bottleneck at the case volume.
 - A Redis outage must pause dispatch. Verify restart behavior and actual provider request timing across workers and retries before claiming a rate guarantee. A reservation alone cannot prove when a paused worker will send.
 
+## Mock provider observations
+
+Run the simulator as a separate HTTP process on the Compose network. It shares the PostgreSQL instance to keep local setup small. It owns two tables with no references to campaigns or delivery jobs. This keeps evidence across service restarts and makes the provider dependent on the same database availability as the API.
+
+Record request arrival at the handler entrance, before parsing and locking. Persist it only for valid, committed attempts. Reserve the key on the first attempt, lock its row and compare a hash of the decoded fields in fixed order. This allows harmless JSON formatting changes. The provider stores only hashes for keys and payloads. They support equality checks and are unsuitable for protecting low-entropy personal data. Use synthetic inputs only.
+
+Commit the decision and observation together. Delay the response or terminate the HTTP connection after commit so a client can lose evidence of a successful acceptance. An accepted key retains one message ID across restarts and scenario changes. Deterministic first-attempt faults make retries reproducible. The sender will need to handle backoff, consent and pacing separately.
+
 ## Local execution and test scope
 
 Separate process liveness from readiness. Compose checks `/api/live` so the UI can still start and explain a Redis outage. The badge uses `/api/health` and reports the most recent PostgreSQL and Redis checks. Parallel pings share one second to bound latency even when both fail. The response exposes only service names and boolean results. Each open tab adds two pings every ten seconds, a trade-off for automatic recovery feedback.
