@@ -15,7 +15,7 @@ import (
 
 func TestLivenessDoesNotPingDependencies(t *testing.T) {
 	rec := httptest.NewRecorder()
-	httpapi.NewRouter(health.Checker{}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/live", nil))
+	httpapi.NewRouter(health.Checker{}, nil).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/live", nil))
 	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"status":"ok"}` {
 		t.Fatalf("unexpected liveness response: %d %s", rec.Code, rec.Body)
 	}
@@ -33,7 +33,7 @@ func TestReadinessBoundsSlowDependency(t *testing.T) {
 				time.Sleep(time.Second)
 				return ctx.Err()
 			},
-		})
+		}, nil)
 		rec := httptest.NewRecorder()
 		start := time.Now()
 		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/health", nil))
@@ -51,7 +51,7 @@ func TestReadinessBoundsSlowDependency(t *testing.T) {
 
 func TestHealthRejectsPost(t *testing.T) {
 	rec := httptest.NewRecorder()
-	httpapi.NewRouter(health.Checker{}).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/health", nil))
+	httpapi.NewRouter(health.Checker{}, nil).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/health", nil))
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("POST health returned %d", rec.Code)
 	}

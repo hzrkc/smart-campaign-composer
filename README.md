@@ -42,6 +42,22 @@ docker compose exec postgres psql -U composer -d composer -c "SELECT id, first_n
 
 Users 1–4 cover the four consent combinations. Users 5 and 6 bought after and before their cart events respectively. User 7 added an item 31 days before seeding and user 8 exactly 720 hours before seeding. User 9 has an older purchase, user 10 is in Ankara, user 11 has no events and user 12 opted in to SMS but has no phone. Use `seed_runs.seeded_at` as the reference time when checking these fixtures. They age naturally as the database persists.
 
+## Preview an audience
+
+Send a JSON rule to `POST /api/segments/preview`. The endpoint is read-only and independent of the brief editor. For example, run this in PowerShell.
+
+```powershell
+$rule = '{"city":"İstanbul","events":[{"type":"add_to_cart","operator":"exists","days":30},{"type":"purchase","operator":"not_exists","days":30}]}'
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8080/api/segments/preview -ContentType 'application/json; charset=utf-8' -Body $rule
+```
+
+- All conditions use AND. Provide a city, event conditions or both. City matching is exact and case-sensitive. A valid city with no matches returns zero counts.
+- Use `view_product`, `add_to_cart` or `purchase`. Each allows one `exists` and one `not_exists` condition. The `days` field must be an integer from 1 through 365, inclusive. Invalid windows, contradictory conditions, unknown fields and duplicate keys return 400. The JSON body limit is 8 KiB.
+- Each window includes both endpoints, from N × 24 hours ago through the server's `as_of` time in UTC, truncated to microseconds. Clients cannot set this timestamp. The sample excludes purchases anywhere in the period, including purchases before the cart event.
+- The response includes a readable summary and four counts. Each user contributes once to `matched_users`. Channel reach requires consent and a nonblank destination. A missing phone or email excludes only that channel. `total_planned_messages` adds `sms_reachable` and `email_reachable`. No recipient details are returned. An unavailable audience counter returns 503. A valid rule with no matches returns 200.
+
+At the seed timestamp the integration test expects 104 matches, 71 SMS recipients, 76 email recipients and 147 messages. The live endpoint uses the current time, so events on the lower boundary age out immediately. To test rejection, add `"age":25` to the rule. The API must reject the entire request.
+
 ## Test
 
 With Make installed, run `make test`. Go tests use dedicated PostgreSQL and Redis containers with temporary storage and a fresh schema per database setup test. The suite also runs Vue component tests, TypeScript checks and the Vite build. It needs neither a running application nor a browser image.
@@ -57,4 +73,4 @@ docker compose run --rm --build --no-deps frontend-test
 
 Vite serves the development UI and forwards `/api` to the Go service on the private Compose network. Readiness checks connectivity only. They do not verify campaign data or delivery behavior.
 
-The brief stays in memory and clears on reload. Segment evaluation, model calls, approvals, worker, mock delivery and tracking are still pending. The database contains only audience data and setup metadata. See [technical decisions](DECISIONS.md) for the planned boundaries.
+The brief stays in memory and clears on reload. The preview API accepts structured rules only. Natural-language generation, the audience UI, approvals, worker, mock delivery and tracking are still pending. The database contains only audience data and setup metadata. See [technical decisions](DECISIONS.md) for the planned boundaries.

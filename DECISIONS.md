@@ -14,6 +14,14 @@ Store the unique seed marker, users and events in one transaction. Concurrent st
 
 Anchor relative event ages to the first seed transaction. Use explicit examples for boundary cases and deterministic generated rows for volume. Event history supports repeated events and both orders of cart and purchase. The index groups each user's events by type and time for future existence checks. Query performance still needs measurement against the actual segment queries.
 
+## Segment rules and time
+
+Use a flat AND rule with exact city equality and independent event windows. Unknown fields, duplicate keys, empty filters and contradictory windows fail validation before any query. Ignoring a filter could increase the audience. Event order, product attributes and OR groups would need additional semantics and tests.
+
+The product supports 1 through 365 whole days of history to keep the campaign window meaningful to marketers. The API and query builder both truncate the reference instant to UTC microsecond precision so direct callers get the same PostgreSQL boundaries. An event exactly N × 24 hours earlier is included, and a future event is excluded. This is elapsed time, independent of local calendar boundaries.
+
+Use parameterized EXISTS and NOT EXISTS predicates to preserve one row per user even after repeated activity. Compute reach in a single PostgreSQL statement so all counts share a snapshot. Consent and a nonblank destination determine channel reach separately from segment membership. Missing destinations produce explicit false values so row-level reads into Go booleans agree with the aggregate counts. A preview does not freeze recipients or authorize delivery.
+
 ## PostgreSQL owns durable work, Redis coordinates rate limits
 
 PostgreSQL and Redis run in Compose. The delivery design below is agreed but has not been implemented or load-tested.

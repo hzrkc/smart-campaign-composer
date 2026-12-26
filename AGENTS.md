@@ -28,6 +28,7 @@ The Vue UI and Go health endpoint run after database initialization. Redis start
 
 - Treat briefs and model output as untrusted. Validate structured JSON on the server. Never execute model-generated SQL or let the model authorize a send.
 - Allow AND combinations of city equality and presence or absence of `view_product`, `add_to_cart` or `purchase` within the last N days. Explain unsupported or ambiguous targeting and block approval until resolved. Never silently drop a condition.
+- Use `segment.Parse` for untrusted rule JSON. Accept integer event windows of 1–365 days. Bind SQL parameters using a single server-controlled UTC reference time truncated to microseconds. Test both inclusive boundaries.
 - Show a readable segment summary, matched users, SMS reach, email reach and planned message count. A user reachable on both channels contributes two messages. Only message content is editable.
 - Streamed content is provisional. Ignore stale generations. Require complete, validated content before approval. Check semantic fidelity separately from JSON validity, including invented discounts, coupons and free shipping.
 - Validate edited and generated copy equally. Limit SMS to 160 characters and email subjects to 80, both as templates and after rendering `{{first_name}}` for every planned recipient. Block approval on overflow. Never truncate silently.

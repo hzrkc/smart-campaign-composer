@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 
+	"smartcampaigncomposer/internal/database"
 	"smartcampaigncomposer/internal/health"
 	"smartcampaigncomposer/internal/httpapi"
 )
@@ -61,7 +62,8 @@ func newHandler(databaseURL, redisAddr string) (http.Handler, func(), error) {
 			return cache.Ping(ctx).Err()
 		},
 	}
-	return httpapi.NewRouter(checker), func() {
+	audience := database.AudienceStore{DB: db}
+	return httpapi.NewRouter(checker, audience.Count), func() {
 		db.Close()
 		_ = cache.Close()
 	}, nil

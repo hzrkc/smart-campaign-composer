@@ -1,0 +1,74 @@
+package database
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"smartcampaigncomposer/internal/segment"
+)
+
+type AudienceStore struct {
+	DB interface {
+		QueryRow(context.Context, string, ...any) pgx.Row
+	}
+}
+
+// matchingUsers returns one row per user even when many events match.
+// Only application-owned SQL fragments and placeholder numbers enter the query.
+func matchingUsers(rule segment.Rule, asOf time.Time) (string, []any, error) {
+	if err := rule.Validate(); err != nil {
+		return "", nil, err
+	}
+	asOf = segment.NormalizeAsOf(asOf)
+	if asOf.IsZero() {
+		return "", nil, errors.New("segment reference time is required")
+	}
+
+	var filters []string
+	var args []any
+	bind := func(value any) string {
+		args = append(args, value)
+		return fmt.Sprintf("$%d", len(args))
+	}
+	if rule.City != "" {
+		filters = append(filters, "u.city = "+bind(rule.City))
+	}
+	if len(rule.Events) > 0 {
+		end := bind(asOf)
+		for _, c := range rule.Events {
+			op := "EXISTS"
+			if c.Operator == segment.NotExists {
+				op = "NOT EXISTS"
+			}
+			event := bind(c.Type)
+			start := bind(asOf.Add(-time.Duration(c.Days) * segment.Day))
+			filters = append(filters, fmt.Sprintf(`%s (
+        SELECT 1 FROM user_events e
+        WHERE e.user_id = u.id AND e.event_type = %s
+          AND e.occurred_at BETWEEN %s AND %s
+    )`, op, event, start, end))
+		}
+	}
+	query := `SELECT u.id,
+        COALESCE(u.sms_opt_in AND u.phone ~ '[^[:space:]]', false) AS sms,
+        COALESCE(u.email_opt_in AND u.email ~ '[^[:space:]]', false) AS email
+    FROM users u WHERE ` + strings.Join(filters, " AND ")
+	return query, args, nil
+}
+
+// Count uses a single statement so every metric sees the same database snapshot.
+func (s AudienceStore) Count(ctx context.Context, rule segment.Rule, asOf time.Time) (segment.Reach, error) {
+	matches, args, err := matchingUsers(rule, asOf)
+	if err != nil {
+		return segment.Reach{}, err
+	}
+	var reach segment.Reach
+	err = s.DB.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE sms), count(*) FILTER (WHERE email)
+    FROM (`+matches+`) AS audience`, args...).Scan(&reach.Matched, &reach.SMS, &reach.Email)
+	return reach, err
+}
