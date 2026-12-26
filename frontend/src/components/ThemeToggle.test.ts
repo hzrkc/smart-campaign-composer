@@ -2,6 +2,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import App from '../App.vue'
 import ThemeToggle from './ThemeToggle.vue'
+import { reportFor } from '../test/report'
 
 enableAutoUnmount(afterEach)
 afterEach(() => {
@@ -57,6 +58,7 @@ it('preserves the current brief and audience without repeating any requests', as
       summary: 'City is "Ankara"', as_of: '2026-12-26T12:15:37Z',
       matched_users: 598, sms_reachable: 399, email_reachable: 450, total_planned_messages: 849,
     }))
+    .mockResolvedValueOnce(Response.json(reportFor(draft, 399, 450)))
   vi.stubGlobal('fetch', fetch)
   const app = mount(App)
   await app.get('textarea').setValue('Ankara için hatırlatma gönder.')
@@ -65,5 +67,5 @@ it('preserves the current brief and audience without repeating any requests', as
   await app.get('[aria-label="Dark mode"]').trigger('click')
   expect(app.get('textarea').element.value).toBe('Ankara için hatırlatma gönder.')
   expect(app.findAll('dd').map(d => d.text())).toEqual(['598', '399', '450', '849'])
-  expect(fetch).toHaveBeenCalledTimes(3)
+  expect(fetch).toHaveBeenCalledTimes(4)
 })

@@ -17,8 +17,12 @@ The composer follows your system theme until you choose a mode using the moon or
 Use synthetic briefs. With an API key, generation sends the brief and city catalog to Anthropic and may incur charges unless you set `LLM_PROVIDER=mock` before startup.
 
 1. Select **Try Turkish example**, then **Generate campaign**. The provider badge shows Mock or Claude once the stream starts.
-2. Check the read-only targeting summary, matched users, SMS and email reach, planned messages and calculation time. **Refresh** recounts the same segment. **Retry** after a preview failure also skips generation.
-3. Edit the brief to clear the preview. In Mock mode, try `Berlin için hatırlatma gönder.` and generate again to see the city guidance.
+2. Watch the read-only SMS, email subject and body fill in. The local API spaces Mock draft chunks by 350 ms. Once generation completes, check the targeting summary, channel counts and calculation time.
+3. Edit a message. Try `{{coupon}}` to see a placeholder error, then replace it with `{{first_name}}`. Counters update immediately. The API checks the current copy against reachable recipients after 400 ms without edits.
+4. **Refresh** repeats both reach and content checks. **Retry validation** checks the same copy again. Neither calls the model.
+5. **Regenerate** uses the original brief. If you edited a message, confirm before replacing it or choose **Keep editing**. Failed regeneration restores the previous copy and repeats both checks. **Edit brief** lets you discard manual edits before changing the audience.
+
+In Mock mode, try `Berlin için hatırlatma gönder.` and generate again to see the city guidance.
 
 Use `docker compose ps` to inspect the services. Rebuild after source changes with `docker compose up --build`. Stop with `docker compose down`. The PostgreSQL volume survives shutdown.
 
@@ -148,4 +152,4 @@ Offer checks are heuristics. `sms.unexpected_amount` flags an unauthorized amoun
 
 Vite serves the development UI and forwards `/api` to the Go service on the private Compose network. Readiness checks connectivity only. They do not verify campaign data or delivery behavior.
 
-The editor clears on reload. The UI currently shows the audience preview only. Message editing, approval, workers, mock delivery and tracking are pending. The database contains only audience data and setup metadata. See [technical decisions](DECISIONS.md) for the planned boundaries.
+Drafts and edits clear on reload. **Ready for approval** means the current copy and audience passed the preview checks. Review the targeting and commercial offer yourself. The approval button stays disabled until approval is implemented. No messages are sent. Workers, mock delivery and tracking are pending. The database contains only audience data and setup metadata. See [technical decisions](DECISIONS.md) for the planned boundaries.

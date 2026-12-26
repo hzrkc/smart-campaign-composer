@@ -25,6 +25,7 @@ export async function readDraftStream(
   body: ReadableStream<Uint8Array>,
   signal: AbortSignal,
   onStart: (provider: Provider) => void,
+  onDelta?: (text: string) => void,
 ): Promise<Terminal> {
   const reader = body.getReader()
   const decoder = new TextDecoder('utf-8', { fatal: true })
@@ -61,7 +62,10 @@ export async function readDraftStream(
           continue
         }
         if (!started) throw new InterruptedStream()
-        if (event === 'delta' && typeof data.text === 'string') continue
+        if (event === 'delta' && typeof data.text === 'string') {
+          onDelta?.(data.text)
+          continue
+        }
         if (event === 'complete' && isDraft(data)) return { status: 'complete', draft: data }
         if ((event === 'needs_clarification' || event === 'error') && typeof data.code === 'string') {
           return { status: event, code: data.code }

@@ -50,6 +50,16 @@ Use `fetch` to POST the brief and read SSE from the response. Native `EventSourc
 
 Brief edits and new generations invalidate both requests. Abort on cancellation or unmount and check request IDs before updating the UI because responses can already be queued. Client deadlines of 65 seconds for generation and six seconds for preview allow for the server deadlines. Refresh and retry reuse the completed segment to avoid another model call. A failed preview never displays zero counts.
 
+## Streaming editor and approval readiness
+
+Browser counters provide immediate feedback while typing. Once the current validation report arrives, use Go's template lengths for display and its verdict for readiness. Unicode versions may differ across runtimes. An edit discards the report and restores the local counter immediately.
+
+The [incremental scanner](frontend/src/utils/partialDraft.ts) extracts only the three root copy strings for read-only display. It carries incomplete escapes across deltas and skips nested structures. This small subset needs no additional dependency. The scanner cannot validate a proposal. Only the API's `complete` event can replace the editable draft and start the audience and content checks. Mock pacing applies only to the running API. Offline evaluations and Claude keep their own timing.
+
+Keep a generated baseline and create a new draft object for each edit. An edit immediately invalidates the previous report and cancels its request. Debounce the next validation by 400 ms. Only a report for the current draft object can unlock readiness. Refresh both checks if channel counts disagree. Matching counts cannot prove identical recipients because the two queries have separate reference times. Approval will require fresh validation against the snapshot.
+
+Keep manual edits in memory during regeneration and require confirmation before replacing them. If a new stream fails or needs clarification, restore the previous draft for the same brief and recheck its reach and content. Changing the brief clears the draft. A shared message field handles counting, validation feedback and read-only display across SMS, subject and body.
+
 ## Evaluating campaign proposals
 
 Use hand-labeled briefs and deterministic checks in the default suite. The Mock covers its two demo patterns and refusal paths. Replayed JSON exercises additional cases without teaching the Mock the expected answers. The optional Claude smoke run uses the same scorer and a six-case subset. Keep live costs and variable model behavior outside the default test gate. Identify the prompt by the first 12 hexadecimal digits of SHA-256 over the system prompt, one LF and the embedded schema bytes.

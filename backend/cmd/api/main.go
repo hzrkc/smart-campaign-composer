@@ -70,7 +70,11 @@ func newHandler(databaseURL, redisAddr string) (http.Handler, func(), error) {
 		},
 	}
 	audience := database.AudienceStore{DB: db}
-	generator := &generation.Service{Provider: provider, Cities: audience.Cities, Recipients: audience.Recipients}
+	generator := &generation.Service{
+		Provider:   generation.WithMockDelay(provider, 350*time.Millisecond),
+		Cities:     audience.Cities,
+		Recipients: audience.Recipients,
+	}
 	return httpapi.NewRouter(checker, audience.Count, audience.Recipients, generator), func() {
 		db.Close()
 		_ = cache.Close()

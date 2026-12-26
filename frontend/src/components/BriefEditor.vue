@@ -3,8 +3,8 @@ import { computed, ref } from 'vue'
 import { countCharacters } from '../content'
 import type { Provider } from '../types/campaign'
 
-defineProps<{ generating?: boolean; provider?: Provider }>()
-const emit = defineEmits<{ generate: [] }>()
+defineProps<{ generating?: boolean; provider?: Provider; hasDraft?: boolean; dirty?: boolean }>()
+const emit = defineEmits<{ generate: []; editBrief: [] }>()
 const brief = defineModel<string>({ default: '' })
 const input = ref<HTMLTextAreaElement>()
 const encoder = new TextEncoder()
@@ -28,15 +28,20 @@ function loadExample() {
         class="rounded-lg bg-accent-soft px-3 py-2 text-sm font-medium text-accent hover:bg-accent-hover"
         @click="loadExample"
       >Try Turkish example</button>
-      <span v-else-if="provider" class="rounded-md bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent">
-        {{ provider === 'mock' ? 'Mock' : 'Claude' }}
-      </span>
+      <div v-else class="flex items-center gap-3">
+        <button v-if="dirty && !generating" type="button" class="text-sm font-semibold text-accent hover:underline"
+          @click="emit('editBrief')">Edit brief</button>
+        <span v-if="provider" class="rounded-md bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent">
+          {{ provider === 'mock' ? 'Mock' : 'Claude' }}
+        </span>
+      </div>
     </div>
     <textarea
       id="brief"
       ref="input"
       v-model="brief"
-      rows="4"
+      :rows="hasDraft || generating ? 2 : 4"
+      :readonly="dirty"
       aria-describedby="brief-count"
       :aria-invalid="tooLong"
       class="mx-3 my-3 block w-[calc(100%-1.5rem)] resize-y rounded-lg px-2 py-1 leading-7 placeholder:text-hint sm:mx-5 sm:w-[calc(100%-2.5rem)]"
@@ -52,7 +57,7 @@ function loadExample() {
         <svg aria-hidden="true" viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round">
           <path d="M10 3q1 8 8 9-7 1-8 9-1-8-8-9 7-1 8-9ZM19 2v6m-3-3h6m-2 11v4m-2-2h4" />
         </svg>
-        {{ generating ? 'Generating…' : 'Generate campaign' }}
+        {{ generating ? 'Generating…' : hasDraft ? 'Regenerate' : 'Generate campaign' }}
       </button>
     </div>
   </form>

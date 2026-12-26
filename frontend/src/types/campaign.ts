@@ -11,11 +11,14 @@ export interface Segment {
   events?: EventCondition[]
 }
 
-export interface Draft {
-  segment: Segment
+export interface Copy {
   sms: string
   email_subject: string
   email_body: string
+}
+
+export interface Draft extends Copy {
+  segment: Segment
 }
 
 export interface Audience {

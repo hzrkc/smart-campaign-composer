@@ -1,6 +1,7 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import CampaignComposer from './CampaignComposer.vue'
+import { reportFor } from '../test/report'
 
 enableAutoUnmount(afterEach)
 afterEach(() => {
@@ -21,7 +22,10 @@ const audience = {
 }
 function setup() {
   const fetch = vi.fn()
-  vi.stubGlobal('fetch', fetch)
+  // Route validation independently so these tests can control generation and preview order.
+  vi.stubGlobal('fetch', (path: string, init: RequestInit) => path === '/api/content/validate'
+    ? Promise.resolve(Response.json(reportFor(JSON.parse(init.body as string))))
+    : fetch(path, init))
   const view = mount(CampaignComposer)
   const input = view.get('textarea')
   async function submit(brief = 'İstanbul') {
