@@ -20,6 +20,18 @@ type AudienceStore struct {
 	}
 }
 
+// Cities is the only audience data used to build the generation prompt.
+func (s AudienceStore) Cities(ctx context.Context) ([]string, error) {
+	if s.DB == nil {
+		return nil, errors.New("audience database unavailable")
+	}
+	rows, err := s.DB.Query(ctx, "SELECT DISTINCT city FROM users ORDER BY city")
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
 // matchingUsers returns one row per user even when many events match.
 // Only application-owned SQL fragments and placeholder numbers enter the query.
 func matchingUsers(rule segment.Rule, asOf time.Time) (string, []any, error) {

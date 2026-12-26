@@ -8,6 +8,18 @@ import (
 	"testing"
 )
 
+func TestExplicitClaudeRequiresKeyAtStartup(t *testing.T) {
+	t.Setenv("LLM_PROVIDER", "claude")
+	t.Setenv("ANTHROPIC_API_KEY", "")
+	handler, closeClients, err := newHandler("postgres://localhost/composer_test", "localhost:6379")
+	if closeClients != nil {
+		defer closeClients()
+	}
+	if handler != nil || err == nil || !strings.Contains(err.Error(), "ANTHROPIC_API_KEY") {
+		t.Fatal("missing key did not block startup")
+	}
+}
+
 func TestReadinessWithRealClients(t *testing.T) {
 	db, redis := os.Getenv("TEST_DATABASE_URL"), os.Getenv("TEST_REDIS_ADDR")
 	if db == "" || redis == "" {

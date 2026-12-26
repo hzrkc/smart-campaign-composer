@@ -12,6 +12,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"smartcampaigncomposer/internal/database"
+	"smartcampaigncomposer/internal/generation"
 	"smartcampaigncomposer/internal/health"
 	"smartcampaigncomposer/internal/httpapi"
 )
@@ -33,6 +34,8 @@ func run() error {
 		Addr:              ":8080",
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      75 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
 	log.Printf("API listening on %s", server.Addr)
@@ -42,6 +45,10 @@ func run() error {
 func newHandler(databaseURL, redisAddr string) (http.Handler, func(), error) {
 	if databaseURL == "" || redisAddr == "" {
 		return nil, nil, errors.New("DATABASE_URL and REDIS_ADDR are required")
+	}
+	provider, err := generation.NewProvider(os.Getenv("LLM_PROVIDER"), os.Getenv("ANTHROPIC_API_KEY"), os.Getenv("ANTHROPIC_MODEL"))
+	if err != nil {
+		return nil, nil, err
 	}
 	db, err := pgxpool.New(context.Background(), databaseURL)
 	if err != nil {
@@ -63,7 +70,8 @@ func newHandler(databaseURL, redisAddr string) (http.Handler, func(), error) {
 		},
 	}
 	audience := database.AudienceStore{DB: db}
-	return httpapi.NewRouter(checker, audience.Count, audience.Recipients), func() {
+	generator := &generation.Service{Provider: provider, Cities: audience.Cities, Recipients: audience.Recipients}
+	return httpapi.NewRouter(checker, audience.Count, audience.Recipients, generator), func() {
 		db.Close()
 		_ = cache.Close()
 	}, nil

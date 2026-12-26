@@ -6,11 +6,13 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"smartcampaigncomposer/internal/generation"
 	"smartcampaigncomposer/internal/health"
 )
 
-func NewRouter(checker health.Checker, count CountAudience, recipients LoadRecipients) http.Handler {
+func NewRouter(checker health.Checker, count CountAudience, recipients LoadRecipients, generator *generation.Service) http.Handler {
 	router := chi.NewRouter()
+	router.Post("/api/drafts/generate", generateDraft(generator))
 	router.Post("/api/segments/preview", previewSegment(count))
 	router.Post("/api/content/validate", validateContent(recipients))
 	router.Get("/api/live", func(w http.ResponseWriter, _ *http.Request) {

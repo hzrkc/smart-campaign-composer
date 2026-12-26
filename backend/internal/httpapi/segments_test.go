@@ -20,7 +20,7 @@ func preview(t *testing.T, body, mediaType string, count httpapi.CountAudience) 
 	req := httptest.NewRequest(http.MethodPost, "/api/segments/preview", strings.NewReader(body))
 	req.Header.Set("Content-Type", mediaType)
 	rec := httptest.NewRecorder()
-	httpapi.NewRouter(health.Checker{}, count, nil).ServeHTTP(rec, req)
+	httpapi.NewRouter(health.Checker{}, count, nil, nil).ServeHTTP(rec, req)
 	return rec
 }
 

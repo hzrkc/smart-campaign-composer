@@ -9,14 +9,14 @@ import (
 )
 
 type Rule struct {
-	City   string
-	Events []Condition
+	City   string      `json:"city,omitempty"`
+	Events []Condition `json:"events,omitempty"`
 }
 
 type Condition struct {
-	Type     string
-	Operator string
-	Days     int
+	Type     string `json:"type"`
+	Operator string `json:"operator"`
+	Days     int    `json:"days"`
 }
 
 const (

@@ -10,6 +10,12 @@ import (
 
 // Parse accepts one rule. Never discard a malformed filter and widen the audience.
 func Parse(raw []byte) (Rule, error) {
+	return ParseWithCity(raw, nil)
+}
+
+// ParseWithCity lets generation resolve a model-supplied city before validation.
+// A missing city bypasses resolution. An explicit city can never disappear.
+func ParseWithCity(raw []byte, resolve func(string) (string, error)) (Rule, error) {
 	var city *string
 	var events []json.RawMessage
 	if err := strictjson.DecodeFields(raw, map[string]any{"city": &city, "events": &events}); err != nil {
@@ -17,6 +23,13 @@ func Parse(raw []byte) (Rule, error) {
 	}
 	var rule Rule
 	if city != nil {
+		if resolve != nil {
+			value, err := resolve(*city)
+			if err != nil {
+				return Rule{}, err
+			}
+			city = &value
+		}
 		if *city == "" {
 			return Rule{}, errors.New("city cannot be empty")
 		}

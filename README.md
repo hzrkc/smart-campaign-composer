@@ -1,6 +1,6 @@
 # Smart Campaign Composer
 
-The local workspace runs a Vue 3 brief editor, a Go API, PostgreSQL and Redis. Preview a synthetic audience and validate personalized content through the API.
+The local workspace runs a Vue 3 brief editor, a Go API, PostgreSQL and Redis. Use the API to generate a draft, preview a synthetic audience and validate personalized content.
 
 ## Run locally
 
@@ -80,9 +80,42 @@ Invoke-RestMethod -Method Post -Uri $uri -ContentType 'application/json; charset
 - HTTP 200 reports `valid`, per-channel `reachable` counts and summaries for `sms.message`, `email.subject` and `email.body`. A `template_error` skips rendering that field. Otherwise, `invalid_count` counts malformed renders. The remaining renders determine `max_rendered_length` and `overflow_count`. Empty channels have zero render metrics. Valid content can have zero reach. This check neither freezes an audience nor authorizes delivery.
 - Try setting `$draft.sms = '{{coupon}}'` and repeating the request. Expect `valid: false` and `invalid_placeholder`. Invalid JSON, missing keys or an invalid segment return 400. The request limit is 64 KiB including an 8 KiB maximum for the segment (413). Use `application/json` (415 otherwise). An unavailable audience lookup returns 503.
 
+## Generate a draft
+
+`POST /api/drafts/generate` accepts one JSON field, `brief`. Use up to 8 KiB of nonblank UTF-8 text in a request up to 16 KiB. The API streams a proposal without persisting a campaign or authorizing a send. The Vue editor is still local.
+
+| Configuration | Provider at startup |
+| --- | --- |
+| No override, no key | Mock |
+| No override, `ANTHROPIC_API_KEY` supplied | Claude |
+| `LLM_PROVIDER=mock` | Mock even with a key |
+| `LLM_PROVIDER=claude` | Claude, requires a key |
+
+Other provider values stop startup. Claude uses `ANTHROPIC_MODEL` or `claude-sonnet-4-6` by default. Choose a model supporting structured outputs and text streaming. Set variables in your shell or the ignored root `.env`, then run `docker compose up -d --build`. Keep keys out of logs, shared Compose output and source control.
+
+**With a key and no override, generation sends the brief and city catalog to Anthropic and may incur charges.** Use synthetic briefs. Set `LLM_PROVIDER=mock` for offline demonstrations. A Claude error never triggers a Mock response.
+
+For a keyless PowerShell check, run
+
+```powershell
+$uri = 'http://127.0.0.1:8080/api/drafts/generate'
+$brief = "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun."
+$body = @{ brief = $brief } | ConvertTo-Json -Compress
+(Invoke-WebRequest -Method Post -Uri $uri -ContentType 'application/json; charset=utf-8' -Body $body).Content
+```
+
+Mock supports the example above and simple reminders such as `IZMIR için hatırlatma gönder.` (resolved to `İzmir`). Try `Berlin için hatırlatma gönder.` for an unknown city. Other brief patterns request clarification. Mock is deterministic and cannot demonstrate Claude's language accuracy.
+
+- Invalid requests return JSON before streaming (400, 413 or 415). After HTTP 200, read the SSE events through the terminal event. The example above prints the collected stream.
+- `start` identifies the provider. Each `delta` contains provisional JSON text in `text`. Never use partial output for targeting or delivery.
+- Only `complete` supplies a validated draft with `segment`, `sms`, `email_subject` and `email_body`. All three templates use NFC and LF line endings. Its JSON can be posted directly to `/api/content/validate`.
+- `needs_clarification` signals ambiguous or unsupported input. `error` carries a fixed code for provider, validation or audience failures. A missing terminal event means the stream was interrupted. Discard partial output in all three cases.
+
 ## Test
 
 With Make installed, run `make test`. The backend runs `go vet ./...` before the Go tests. Tests use dedicated PostgreSQL and Redis containers with temporary storage and a fresh schema per database setup test. The suite also runs Vue tests, TypeScript checks and the Vite build. Compose mounts [the shared Unicode cases](tests/fixtures/unicode.json) read-only in both test containers. No running application or browser image is required.
+
+Claude adapter tests use a local Go `httptest` server for HTTP requests, streamed responses, authentication failures, throttling, server errors, interruptions, timeouts and cancellation. The test service receives no Anthropic credentials and makes no live Claude requests.
 
 On hosts without Make, run the same commands directly from the repository root.
 
@@ -95,4 +128,4 @@ docker compose run --rm --build --no-deps frontend-test
 
 Vite serves the development UI and forwards `/api` to the Go service on the private Compose network. Readiness checks connectivity only. They do not verify campaign data or delivery behavior.
 
-The brief stays in memory and clears on reload. The preview API accepts structured rules only. Natural-language generation, the audience UI, approvals, worker, mock delivery and tracking are still pending. The database contains only audience data and setup metadata. See [technical decisions](DECISIONS.md) for the planned boundaries.
+The editor clears on reload. Browser integration for generation, the audience UI, approvals, worker, mock delivery and tracking are pending. The database contains only audience data and setup metadata. See [technical decisions](DECISIONS.md) for the planned boundaries.

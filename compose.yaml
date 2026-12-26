@@ -14,6 +14,9 @@ services:
     environment:
       DATABASE_URL: &database-url postgres://composer:local-development-only@postgres:5432/composer?sslmode=disable&connect_timeout=1
       REDIS_ADDR: redis:6379
+      LLM_PROVIDER: ${LLM_PROVIDER:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
     depends_on:
       seed:
         condition: service_completed_successfully

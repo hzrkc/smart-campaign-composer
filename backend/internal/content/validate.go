@@ -16,7 +16,18 @@ const (
 )
 
 type Templates struct {
-	SMS, Subject, Body string
+	SMS     string `json:"sms"`
+	Subject string `json:"email_subject"`
+	Body    string `json:"email_body"`
+}
+
+// Normalized returns the same NFC text and LF line endings used by validation.
+func (t Templates) Normalized() Templates {
+	return Templates{
+		SMS:     normalizeText(t.SMS),
+		Subject: normalizeText(t.Subject),
+		Body:    normalizeText(t.Body),
+	}
 }
 
 type Recipient struct {

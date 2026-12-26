@@ -1,0 +1,31 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["status"],
+  "properties": {
+    "status": {"type": "string", "enum": ["draft", "needs_clarification"]},
+    "segment": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "city": {"type": "string"},
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "operator", "days"],
+            "properties": {
+              "type": {"type": "string", "enum": ["view_product", "add_to_cart", "purchase"]},
+              "operator": {"type": "string", "enum": ["exists", "not_exists"]},
+              "days": {"type": "integer"}
+            }
+          }
+        }
+      }
+    },
+    "sms": {"type": "string"},
+    "email_subject": {"type": "string"},
+    "email_body": {"type": "string"}
+  }
+}

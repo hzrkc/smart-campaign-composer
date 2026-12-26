@@ -34,6 +34,16 @@ Require each template to pass even if no recipients are reachable or a short nam
 
 Reuse the preview query in one read-only PostgreSQL statement. For the demo audience, materialize first names and eligibility flags in memory so rendering holds no database connection. Return only aggregate results and fixed error codes. At approval we must revalidate against the actual snapshot because names and consent can change after preview.
 
+## Draft generation and trust boundaries
+
+Choose a provider once at startup. An explicit override takes priority over key detection. No key is needed for the deterministic Mock. Silent fallback would hide production failures and confuse Mock results with real model behavior.
+
+Both providers stream text through the same Go service. The [Claude adapter](backend/internal/generation/claude.go) calls the Messages API with a fixed system prompt, a separate JSON user message containing only the brief and distinct cities, and a [closed schema](backend/internal/generation/schema.json) in [output_config.format](https://platform.claude.com/docs/en/build-with-claude/structured-outputs/raw-json-schema). No recipient names, addresses, database access, tools or approval operations are available to the model. Treat the brief and model output as untrusted. A schema cannot establish that targeting or offers match the brief. That requires separate semantic evaluations and human review.
+
+Use one text block in the [Claude stream](https://platform.claude.com/docs/en/build-with-claude/streaming). Require normal termination (`end_turn` followed by `message_stop`) before parsing the assembled output. A refusal, truncated response or provider error cannot complete the draft. Propagate cancellation upstream. Limit generation to 60 seconds, individual database lookups to three seconds and assembled model text to 64 KiB. The city query finishes before the provider call. The recipient query runs after template validation.
+
+Require either a status-only clarification or a complete draft. Reject duplicate, unknown and missing fields. Reuse the segment parser and validate templates and personalized copy on reachable channels. Resolve generated city names against the original PostgreSQL values using trimmed NFC, Turkish lowercase and explicit Turkish-to-ASCII aliases. Unknown names and collisions require clarification, even on an exact spelling. Never use fuzzy matches or drop a city filter. Direct preview and content validation retain exact city matching.
+
 ## PostgreSQL owns durable work, Redis coordinates rate limits
 
 PostgreSQL and Redis run in Compose. The delivery design below is agreed but has not been implemented or load-tested.
