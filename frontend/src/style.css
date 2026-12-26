@@ -1,0 +1,17 @@
+@import "tailwindcss";
+
+body {
+  min-height: 100vh;
+  background: linear-gradient(155deg, #eff1ff 0%, #f8fafc 53%);
+  color: #161a39;
+  font-family: "Segoe UI", system-ui, sans-serif;
+}
+
+button:enabled {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid #5046db;
+  outline-offset: 2px;
+}

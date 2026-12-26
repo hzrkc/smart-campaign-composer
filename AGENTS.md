@@ -15,7 +15,7 @@ Use English for code, comments, UI, repository documentation and commits. Discus
 
 ## Target architecture
 
-These are agreed boundaries for implementation. At M0 there is no runnable application.
+The M1 scaffold runs the Vue UI and Go health endpoint. PostgreSQL and Redis start independently. The remaining boundaries below guide future work.
 
 - Vue 3 and TypeScript present the draft and progress. The Go API owns validation, preview and approval. Go workers share the domain rules. A separate mock HTTP provider simulates SMS and email delivery.
 - Keep Go HTTP handlers limited to request parsing and response formatting. Separate business rules from database access.
@@ -40,7 +40,8 @@ These are agreed boundaries for implementation. At M0 there is no runnable appli
 
 ## Verification and delivery
 
-- M1 must establish and verify startup and test commands before listing them as runnable here. Use Docker, synthetic seed data and a keyless mock LLM by default. Keep ANTHROPIC_API_KEY out of tracked files and logs.
+- From the repository root, run `docker compose up` for local use or `docker compose up --build` after code changes. Run `make test` for Go tests, Vue tests, type checking and a frontend build. See README.md for the Docker-only equivalent.
+- Keep defaults keyless. Use synthetic seed data and a mock LLM when those features land. Keep ANTHROPIC_API_KEY out of tracked files and logs.
 - Keep the default suite browser-free. Cover backend and frontend logic, integration with real PostgreSQL and Redis, deterministic AI evaluations, provider faults and API end-to-end behavior. Run Playwright separately before delivery.
 - Use independently derived expected audiences and provider observations. Separate mock results, live Claude evidence and the owner's manual review. Report only checks actually run. Identify unverified behavior and known limitations.
 - Keep setup and limitations in README.md, significant decisions and alternatives in DECISIONS.md, and working rules here. Update affected documents with behavior changes. The private review vault is optional local context and must stay out of Git.

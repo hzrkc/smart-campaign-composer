@@ -1,0 +1,56 @@
+services:
+  frontend:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:5173"
+    depends_on:
+      api:
+        condition: service_healthy
+
+  api:
+    build:
+      context: ./backend
+      target: api
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/health"]
+      interval: 5s
+      timeout: 2s
+      retries: 5
+      start_period: 3s
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: composer
+      POSTGRES_DB: composer
+      POSTGRES_PASSWORD: local-development-only
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "composer", "-d", "composer"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 2s
+      retries: 5
+
+  backend-test:
+    profiles: ["test"]
+    build:
+      context: ./backend
+      target: source
+    command: ["go", "test", "-count=1", "./..."]
+
+  frontend-test:
+    profiles: ["test"]
+    build: ./frontend
+    command: ["sh", "-c", "npm test && npm run build"]
+
+volumes:
+  db:
