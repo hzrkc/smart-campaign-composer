@@ -10,6 +10,7 @@ Use English for code, comments, UI, repository documentation and commits. Discus
 
 - At session start, inspect Git status and the latest approved milestone. Read relevant decisions and setup notes when available. Preserve unrelated edits. Keep CASE.md and EVALUATION.md unchanged.
 - Work on one milestone at a time. State its acceptance criteria and failure cases first. Make routine local implementation and test choices independently within the agreed scope.
+- Review each milestone diff using [REVIEW.md](REVIEW.md) before requesting owner approval.
 - Bring changes to architecture, significant dependencies, business rules, delivery guarantees or scope to the owner before implementing them. Explain the trade-off and how to verify it. Surface conflicting requirements for joint review.
 - At the end, summarize changes and decisions, point to specific review locations, report observed test results and gaps, and provide a short manual check. Stop for owner approval before committing or starting the next milestone.
 
