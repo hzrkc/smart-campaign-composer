@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-const defaultModel = "claude-sonnet-4-6"
+const DefaultModel = "claude-sonnet-4-6"
 
 func NewProvider(override, key, model string) (Provider, error) {
 	key = strings.TrimSpace(key)
@@ -27,7 +27,7 @@ func NewProvider(override, key, model string) (Provider, error) {
 		return nil, errors.New("LLM_PROVIDER must be mock or claude")
 	}
 	if model == "" {
-		model = defaultModel
+		model = DefaultModel
 	}
 	return &claude{
 		key: key, model: model, url: "https://api.anthropic.com/v1/messages",

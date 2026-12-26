@@ -60,7 +60,7 @@ services:
       retries: 5
 
   postgres-test:
-    profiles: ["test"]
+    profiles: ["test", "eval"]
     image: postgres:17-alpine
     environment:
       POSTGRES_PASSWORD: test-only
@@ -97,9 +97,22 @@ services:
       redis-test:
         condition: service_healthy
     environment:
-      TEST_DATABASE_URL: postgres://postgres:test-only@postgres-test:5432/composer_test?sslmode=disable
+      TEST_DATABASE_URL: &test-database-url postgres://postgres:test-only@postgres-test:5432/composer_test?sslmode=disable
       TEST_REDIS_ADDR: redis-test:6379
     command: ["sh", "-c", "go vet ./... && go test -count=1 ./..."]
+
+  eval-live:
+    profiles: ["eval"]
+    build:
+      context: ./backend
+      target: source
+    depends_on:
+      postgres-test:
+        condition: service_healthy
+    environment:
+      TEST_DATABASE_URL: *test-database-url
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
 
   frontend-test:
     profiles: ["test"]

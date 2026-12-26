@@ -44,6 +44,18 @@ Use one text block in the [Claude stream](https://platform.claude.com/docs/en/bu
 
 Require either a status-only clarification or a complete draft. Reject duplicate, unknown and missing fields. Reuse the segment parser and validate templates and personalized copy on reachable channels. Resolve generated city names against the original PostgreSQL values using trimmed NFC, Turkish lowercase and explicit Turkish-to-ASCII aliases. Unknown names and collisions require clarification, even on an exact spelling. Never use fuzzy matches or drop a city filter. Direct preview and content validation retain exact city matching.
 
+## Evaluating campaign proposals
+
+Use hand-labeled briefs and deterministic checks in the default suite. The Mock covers its two demo patterns and refusal paths. Replayed JSON exercises additional cases without teaching the Mock the expected answers. The optional Claude smoke run uses the same scorer and a six-case subset. Keep live costs and variable model behavior outside the default test gate. Identify the prompt by the first 12 hexadecimal digits of SHA-256 over the system prompt, one LF and the embedded schema bytes.
+
+Compare the city and unordered AND conditions, then compare exact matches among the first 12 seed users at `seeded_at`. Equal counts can hide different recipients. Matching sample IDs alone can also hide a wrong time window. Check channel-specific rendering against every reachable recipient at the same instant. Unsupported targeting and prompt injection require clarification. A provider failure cannot count as a successful refusal.
+
+Each fixture lists permitted commercial terms. Require each listed term at least once across the draft. Check all three fields independently for additional promises, including unnumbered discounts, percentages, Turkish lira amounts, coupons and Turkish or English free shipping. A different amount or code fails even if the correct value appears elsewhere.
+
+Generic wording such as “fırsat”, “avantaj” or “offer” triggers review only when the brief permits no offer. It cannot satisfy a required percentage, amount, code or shipping promise. Extra benefits such as gifts, cashback or bonuses always trigger review, even alongside an authorized discount.
+
+Pattern matching can miss paraphrases and mistake a price, negation or product identifier for an offer. These checks help detect regressions in the fixture set. They do not establish semantic correctness for arbitrary briefs or act as a production approval gate.
+
 ## PostgreSQL owns durable work, Redis coordinates rate limits
 
 PostgreSQL and Redis run in Compose. The delivery design below is agreed but has not been implemented or load-tested.

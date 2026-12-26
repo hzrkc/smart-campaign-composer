@@ -124,6 +124,20 @@ docker compose up --build --attach backend-test --exit-code-from backend-test po
 docker compose run --rm --build --no-deps frontend-test
 ```
 
+## Evaluate generated campaigns
+
+`make test` runs all 14 [synthetic cases](backend/internal/evaluation/cases.json) offline. Eight use Mock and six replay hand-written provider responses through the generation service. The cases check targeting, matching seed users, clarification, template and recipient validation, and commercial claims. To see individual results without a host Go installation, run
+
+```sh
+docker compose run --rm --build backend-test go test -count=1 -v ./internal/database -run TestCampaignEvaluations
+```
+
+**Optional paid smoke test.** Set `ANTHROPIC_API_KEY` in your shell or ignored root `.env`, then run `make eval-live`. This Docker target explicitly selects Claude even when the application uses `LLM_PROVIDER=mock`. It sends up to six synthetic briefs and the test city catalog to Claude. It uses `ANTHROPIC_MODEL` or the default model. A missing key stops the run. No application or host Go installation is needed.
+
+The console report includes UTC time, model, prompt hash, case names, failed checks and totals. A failed check returns a nonzero exit status. Infrastructure failures stop the smoke run early. A case such as `replay/cart-coupon` describes a test input source. Only `claude/` cases measure live model output.
+
+Offer checks are heuristics. `sms.unexpected_amount` flags an unauthorized amount, `missing_percent` flags an omitted percentage and `email_body.review_offer` calls for human review. Review flags fail the evaluation. These checks do not change the generation endpoint or authorize delivery. See [evaluation decisions](DECISIONS.md#evaluating-campaign-proposals).
+
 ## Architecture and limitations
 
 Vite serves the development UI and forwards `/api` to the Go service on the private Compose network. Readiness checks connectivity only. They do not verify campaign data or delivery behavior.
