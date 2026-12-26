@@ -1,0 +1,47 @@
+# Smart Campaign Composer
+
+## Scope
+
+Turn a marketer's brief into a proposed audience, SMS and email with Claude. A human reviews and approves the campaign before asynchronous mock delivery and live tracking. Use synthetic recipients only. Keep scheduling, A/B variants and per-recipient language selection out of scope until the core flow and reliability tests pass review.
+
+Use English for code, comments, UI, repository documentation and commits. Discuss work with the owner in Turkish, using English technical terms as needed. Support Turkish briefs and natural Turkish copy, including names and diacritics.
+
+## Working agreement
+
+- At session start, inspect Git status and the latest approved milestone. Read relevant decisions and setup notes when available. Preserve unrelated edits. Keep CASE.md and EVALUATION.md unchanged.
+- Work on one milestone at a time. State its acceptance criteria and failure cases first. Make routine local implementation and test choices independently within the agreed scope.
+- Bring changes to architecture, significant dependencies, business rules, delivery guarantees or scope to the owner before implementing them. Explain the trade-off and how to verify it. Surface conflicting requirements for joint review.
+- At the end, summarize changes and decisions, point to specific review locations, report observed test results and gaps, and provide a short manual check. Stop for owner approval before committing or starting the next milestone.
+
+## Target architecture
+
+These are agreed boundaries for implementation. At M0 there is no runnable application.
+
+- Vue 3 and TypeScript present the draft and progress. The Go API owns validation, preview and approval. Go workers share the domain rules. A separate mock HTTP provider simulates SMS and email delivery.
+- Keep Go HTTP handlers limited to request parsing and response formatting. Separate business rules from database access.
+- Give each major Vue screen section its own component. Keep API calls and SSE lifecycles in composables.
+- PostgreSQL owns users, events, consent, approved content, recipient snapshots, durable delivery jobs, retry scheduling and results. Commit approval and job creation in one transaction.
+- Redis coordinates only the shared per-channel sending rate. Pause dispatch if coordination is unavailable. Keep waiting and provider I/O outside database transactions.
+
+## Campaign rules
+
+- Treat briefs and model output as untrusted. Validate structured JSON on the server. Never execute model-generated SQL or let the model authorize a send.
+- Allow AND combinations of city equality and presence or absence of `view_product`, `add_to_cart` or `purchase` within the last N days. Explain unsupported or ambiguous targeting and block approval until resolved. Never silently drop a condition.
+- Show a readable segment summary, matched users, SMS reach, email reach and planned message count. A user reachable on both channels contributes two messages. Only message content is editable.
+- Streamed content is provisional. Ignore stale generations. Require complete, validated content before approval. Check semantic fidelity separately from JSON validity, including invented discounts, coupons and free shipping.
+- Validate edited and generated copy equally. Limit SMS to 160 characters and email subjects to 80, both as templates and after rendering `{{first_name}}` for every planned recipient. Block approval on overflow. Never truncate silently.
+- Freeze approved content and eligible recipient-channel pairs at approval. Never add recipients later. Recheck current channel consent immediately before every attempt, including retries. On revocation, stop new sends and record `skipped_opted_out` without erasing any prior acceptance evidence.
+
+## Delivery guarantees
+
+- Enforce one logical delivery per (campaign_id, user_id, channel). Reuse the same Idempotency-Key and payload across provider retries. Test concurrent approvals, worker recovery and connection loss after acceptance. A timeout alone does not establish failure.
+- Pace all attempts, including retries, across workers and campaigns at up to 100 per second per channel, without catch-up bursts. Measure actual requests at the provider, including after Redis recovery.
+- Respect Retry-After on 429 responses in both seconds and HTTP-date formats. Keep attempt counts, unique provider acceptances and unresolved outcomes distinguishable. Provider acceptance does not prove inbox delivery.
+
+## Verification and delivery
+
+- M1 must establish and verify startup and test commands before listing them as runnable here. Use Docker, synthetic seed data and a keyless mock LLM by default. Keep ANTHROPIC_API_KEY out of tracked files and logs.
+- Keep the default suite browser-free. Cover backend and frontend logic, integration with real PostgreSQL and Redis, deterministic AI evaluations, provider faults and API end-to-end behavior. Run Playwright separately before delivery.
+- Use independently derived expected audiences and provider observations. Separate mock results, live Claude evidence and the owner's manual review. Report only checks actually run. Identify unverified behavior and known limitations.
+- Keep setup and limitations in README.md, significant decisions and alternatives in DECISIONS.md, and working rules here. Update affected documents with behavior changes. The private review vault is optional local context and must stay out of Git.
+- Use small meaningful commits. Preserve history without squash, history-rewriting rebase or force push. Preserve original AI session records through the last change, including tool purpose and applicable exports or sharing links. Mask secrets and personal data before inclusion in ai-sessions/. Document unavailable records and why. Never substitute summaries for original sessions.
