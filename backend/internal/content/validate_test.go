@@ -89,14 +89,14 @@ func TestTemplateGrammar(t *testing.T) {
 
 func TestSinglePass(t *testing.T) {
 	text := "Merhaba " + firstName + " " + firstName
-	if got := render(text, "I\u0307pek"); got != "Merhaba İpek İpek" {
+	if got := Render(text, "I\u0307pek"); got != "Merhaba İpek İpek" {
 		t.Fatalf("repeated token: %q", got)
 	}
-	if got := render("I"+firstName, "\u0307pek"); got != "İpek" {
+	if got := Render("I"+firstName, "\u0307pek"); got != "İpek" {
 		t.Fatalf("NFC across replacement: %q", got)
 	}
 	for _, name := range []string{firstName, "{{coupon}}", "", " ", "A}"} {
-		if got := render(text, name); got != "Merhaba "+name+" "+name {
+		if got := Render(text, name); got != "Merhaba "+name+" "+name {
 			t.Errorf("substitution changed the inserted value: %q", got)
 		}
 		rows := []Recipient{{name, true, true}}
@@ -144,7 +144,7 @@ func TestLineEndingsBeforeAndAfterRendering(t *testing.T) {
 				t.Errorf("line ending %q, field %q: %+v", ending, value, got)
 			}
 		}
-		if got := render(firstName, text); got != "A\nBCDEFGHIJKLM" {
+		if got := Render(firstName, text); got != "A\nBCDEFGHIJKLM" {
 			t.Errorf("line ending %q rendered as %q", ending, got)
 		}
 		subject := Validate(Templates{"SMS", text, "Body"}, recipients)

@@ -24,6 +24,7 @@ export interface Draft extends Copy {
 export interface Audience {
   summary: string
   as_of: string
+  audience_revision: string
   matched_users: number
   sms_reachable: number
   email_reachable: number
@@ -64,7 +65,8 @@ function count(value: unknown): value is number {
 export function isAudience(value: unknown): value is Audience {
   if (!record(value)) return false
   const { summary, as_of, matched_users, sms_reachable, email_reachable, total_planned_messages } = value
-  return nonblank(summary) && nonblank(as_of) &&
+  return typeof value.audience_revision === 'string' && /^[a-f0-9]{64}$/.test(value.audience_revision) &&
+    nonblank(summary) && nonblank(as_of) &&
     /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(as_of) && Number.isFinite(Date.parse(as_of)) &&
     count(matched_users) && count(sms_reachable) && count(email_reachable) && count(total_planned_messages) &&
     sms_reachable <= matched_users && email_reachable <= matched_users &&

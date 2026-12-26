@@ -20,7 +20,7 @@ Use a flat AND rule with exact city equality and independent event windows. Unkn
 
 The product supports 1 through 365 whole days of history to keep the campaign window meaningful to marketers. The API and query builder both truncate the reference instant to UTC microsecond precision so direct callers get the same PostgreSQL boundaries. An event exactly N × 24 hours earlier is included, and a future event is excluded. This is elapsed time, independent of local calendar boundaries.
 
-Use parameterized EXISTS and NOT EXISTS predicates to preserve one row per user even after repeated activity. Compute reach in a single PostgreSQL statement so all counts share a snapshot. Consent and a nonblank destination determine channel reach separately from segment membership. Missing destinations produce explicit false values so row-level reads into Go booleans agree with the aggregate counts. A preview does not freeze recipients or authorize delivery.
+Use parameterized EXISTS and NOT EXISTS predicates to preserve one row per user even after repeated activity. Read matching users in one ordered PostgreSQL statement so all counts and the revision share a snapshot. Consent and a nonblank destination determine channel reach separately from segment membership. Missing destinations produce explicit false values so row-level reads into Go booleans agree with the aggregate counts. A preview does not freeze recipients or authorize delivery.
 
 ## Counting and validating personalized copy
 
@@ -32,7 +32,7 @@ A combined emoji can contain several code points. Grapheme segmentation would ad
 
 Require each template to pass even if no recipients are reachable or a short name would bring the message under its limit. Replace all exact `{{first_name}}` tokens in one pass, normalize the entire result again and reject leftover braces or invalid controls. An inserted name cannot introduce another substitution. Check overflow only on the channels reachable for that recipient.
 
-Reuse the preview query in one read-only PostgreSQL statement. For the demo audience, materialize first names and eligibility flags in memory so rendering holds no database connection. Return only aggregate results and fixed error codes. At approval we must revalidate against the actual snapshot because names and consent can change after preview.
+Reuse the preview query in one read-only PostgreSQL statement. For the demo audience, materialize first names and eligibility flags in memory so rendering holds no database connection. Return only aggregate results and fixed error codes. At approval we revalidate against the actual snapshot because names and consent can change after preview.
 
 ## Draft generation and trust boundaries
 
@@ -56,7 +56,7 @@ Browser counters provide immediate feedback while typing. Once the current valid
 
 The [incremental scanner](frontend/src/utils/partialDraft.ts) extracts only the three root copy strings for read-only display. It carries incomplete escapes across deltas and skips nested structures. This small subset needs no additional dependency. The scanner cannot validate a proposal. Only the API's `complete` event can replace the editable draft and start the audience and content checks. Mock pacing applies only to the running API. Offline evaluations and Claude keep their own timing.
 
-Keep a generated baseline and create a new draft object for each edit. An edit immediately invalidates the previous report and cancels its request. Debounce the next validation by 400 ms. Only a report for the current draft object can unlock readiness. Refresh both checks if channel counts disagree. Matching counts cannot prove identical recipients because the two queries have separate reference times. Approval will require fresh validation against the snapshot.
+Keep a generated baseline and create a new draft object for each edit. An edit immediately invalidates the previous report and cancels its request. Debounce the next validation by 400 ms. Only a report for the current draft object can unlock readiness. Refresh both checks if channel counts disagree. Matching counts cannot prove identical recipients because the two queries have separate reference times. Approval validates the exact recipients again.
 
 Keep manual edits in memory during regeneration and require confirmation before replacing them. If a new stream fails or needs clarification, restore the previous draft for the same brief and recheck its reach and content. Changing the brief clears the draft. A shared message field handles counting, validation feedback and read-only display across SMS, subject and body.
 
@@ -72,9 +72,19 @@ Generic wording such as “fırsat”, “avantaj” or “offer” triggers rev
 
 Pattern matching can miss paraphrases and mistake a price, negation or product identifier for an offer. These checks help detect regressions in the fixture set. They do not establish semantic correctness for arbitrary briefs or act as a production approval gate.
 
+## Approval and replay
+
+Bind each preview to an opaque `audience_revision`. The API computes HMAC-SHA256 over the parsed rule and ordered matches, including each user ID, eligible destinations and the names used for personalization. The database holds a shared random key across API restarts. The reference time is excluded so an unchanged audience can still be approved. A change to membership, reach, a reachable address or a reachable name requires another review even when all counts agree. The revision exposes no individual record and grants no permission to send.
+
+Reserve the approval UUID under a unique constraint. Under PostgreSQL READ COMMITTED, a competing insert waits for the winning transaction and a subsequent SELECT can read its receipt. Compare the parsed rule, revision and NFC/LF templates before returning that receipt. A replay must succeed even after the audience changes. The browser retains an uncertain request in memory for explicit retry. Reloading loses that recovery path.
+
+For a new approval, use the database approval timestamp for event windows. Validate and render from the same in-memory members used to check the revision. Stream rendered rows into PostgreSQL via COPY, enforce one row per campaign, user and channel, then insert one job per row. Roll back the whole operation on failure. No model, provider or Redis call runs in this transaction.
+
+Storing destinations and personalized messages costs space and creates a copy of contact data. It keeps length guarantees and retry payloads stable after profile edits. The demo uses synthetic data and materializes the audience in memory. Larger deployments need capacity and retention policies. Dispatch must still check current consent before every attempt.
+
 ## PostgreSQL owns durable work, Redis coordinates rate limits
 
-PostgreSQL and Redis run in Compose. The delivery design below is agreed but has not been implemented or load-tested.
+PostgreSQL and Redis run in Compose. Approval creates pending jobs. Dispatch and rate limiting are planned and have not been load-tested.
 
 - Persist approval, a fixed recipient list, message content and delivery jobs in one PostgreSQL transaction. A separate broker would require coordination to recover a crash between commit and publish. Database-backed jobs still need safe concurrent claims and recovery of abandoned work.
 - Coordinate SMS and email pacing independently in Redis. This keeps frequent coordination off the durable write path. A PostgreSQL-only design would use fewer services. We have no measurement showing a database bottleneck at the case volume.

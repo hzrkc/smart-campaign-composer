@@ -1,6 +1,6 @@
 # Smart Campaign Composer
 
-The Vue 3 composer turns a brief into a draft and previews its synthetic audience. The Go API validates targeting and personalized content. PostgreSQL and Redis run locally.
+The Vue 3 composer turns a brief into a draft and previews its synthetic audience. The Go API validates targeting and personalized content. Approval stores a fixed delivery plan in PostgreSQL. No messages are sent.
 
 ## Run locally
 
@@ -21,6 +21,7 @@ Use synthetic briefs. With an API key, generation sends the brief and city catal
 3. Edit a message. Try `{{coupon}}` to see a placeholder error, then replace it with `{{first_name}}`. Counters update immediately. The API checks the current copy against reachable recipients after 400 ms without edits.
 4. **Refresh** repeats both reach and content checks. **Retry validation** checks the same copy again. Neither calls the model.
 5. **Regenerate** uses the original brief. If you edited a message, confirm before replacing it or choose **Keep editing**. Failed regeneration restores the previous copy and repeats both checks. **Edit brief** lets you discard manual edits before changing the audience.
+6. Choose **Approve campaign**, review all three messages and the audience, then select **Confirm approval**. A receipt shows the campaign ID and queued message count. **Back to editing** closes the review without writing anything.
 
 In Mock mode, try `Berlin için hatırlatma gönder.` and generate again to see the city guidance.
 
@@ -64,7 +65,7 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8080/api/segments/preview -
 - All conditions use AND. Provide a city, event conditions or both. City matching is exact and case-sensitive. A valid city with no matches returns zero counts.
 - Use `view_product`, `add_to_cart` or `purchase`. Each allows one `exists` and one `not_exists` condition. The `days` field must be an integer from 1 through 365, inclusive. Invalid windows, contradictory conditions, unknown fields and duplicate keys return 400. The JSON body limit is 8 KiB.
 - Each window includes both endpoints, from N × 24 hours ago through the server's `as_of` time in UTC, truncated to microseconds. Clients cannot set this timestamp. The sample excludes purchases anywhere in the period, including purchases before the cart event.
-- The response includes a readable summary and four counts. Each user contributes once to `matched_users`. Channel reach requires consent and a nonblank destination. A missing phone or email excludes only that channel. `total_planned_messages` adds `sms_reachable` and `email_reachable`. No recipient details are returned. An unavailable audience counter returns 503. A valid rule with no matches returns 200.
+- The response includes a readable summary and four counts. Each user contributes once to `matched_users`. Channel reach requires consent and a nonblank destination. A missing phone or email excludes only that channel. `total_planned_messages` adds `sms_reachable` and `email_reachable`. An opaque `audience_revision` identifies the reviewed audience. No recipient details are returned. An unavailable audience counter returns 503. A valid rule with no matches returns 200.
 
 At the seed timestamp the integration test expects 104 matches, 71 SMS recipients, 76 email recipients and 147 messages. The live endpoint uses the current time, so events on the lower boundary age out immediately. To test rejection, add `"age":25` to the rule. The API must reject the entire request.
 
@@ -89,6 +90,22 @@ Invoke-RestMethod -Method Post -Uri $uri -ContentType 'application/json; charset
 - In both templates and rendered text, CRLF (`\r\n`) and CR (`\r`) become LF (`\n`) before counting and validation. SMS and email body allow line breaks and count each as one character. The subject rejects all line breaks. All fields reject other control characters.
 - HTTP 200 reports `valid`, per-channel `reachable` counts and summaries for `sms.message`, `email.subject` and `email.body`. A `template_error` skips rendering that field. Otherwise, `invalid_count` counts malformed renders. The remaining renders determine `max_rendered_length` and `overflow_count`. Empty channels have zero render metrics. Valid content can have zero reach. This check neither freezes an audience nor authorizes delivery.
 - Try setting `$draft.sms = '{{coupon}}'` and repeating the request. Expect `valid: false` and `invalid_placeholder`. Invalid JSON, missing keys or an invalid segment return 400. The request limit is 64 KiB including an 8 KiB maximum for the segment (413). Use `application/json` (415 otherwise). An unavailable audience lookup returns 503.
+
+## Approve a campaign
+
+**Ready for approval** means the current copy and audience passed the preview checks. Check the targeting and offer yourself. Confirmation rechecks the audience and personalized content, then saves the campaign, rendered messages, destinations and pending jobs together.
+
+`POST /api/campaigns/approve` takes the same JSON fields as validation plus `audience_revision` from the latest preview of the same segment. Send a fresh lowercase UUID in the `Idempotency-Key` header for each separate approval. The request limit is 65 KiB including the revision, with an 8 KiB segment limit.
+
+| Result | What to do |
+| --- | --- |
+| 201 created or 200 replay | Keep the receipt with `campaign_id`, `approved_at` and the four approved counts. |
+| 409 `audience_changed` | Select **Refresh audience**, check the updated preview and confirm again with a new key. Equal counts can hide a change. |
+| 409 `idempotency_conflict` | The key was used for different input. Check the original request before proceeding. |
+| 422 `empty_audience` or `invalid_content` | Check reach and correct any content issues. No jobs were created. |
+| 503, timeout or lost response | The transaction may have committed. Use **Retry approval** with the same key and body. |
+
+The editor locks during submission and while the outcome is unknown. The browser keeps the retry key and request in memory only. Stay on the page until the outcome is known. A new key can create another campaign with identical copy.
 
 ## Generate a draft
 
@@ -152,4 +169,4 @@ Offer checks are heuristics. `sms.unexpected_amount` flags an unauthorized amoun
 
 Vite serves the development UI and forwards `/api` to the Go service on the private Compose network. Readiness checks connectivity only. They do not verify campaign data or delivery behavior.
 
-Drafts and edits clear on reload. **Ready for approval** means the current copy and audience passed the preview checks. Review the targeting and commercial offer yourself. The approval button stays disabled until approval is implemented. No messages are sent. Workers, mock delivery and tracking are pending. The database contains only audience data and setup metadata. See [technical decisions](DECISIONS.md) for the planned boundaries.
+Drafts and edits clear on reload. Approved campaigns persist in PostgreSQL. The UI has no campaign history yet. Workers, consent rechecks at dispatch, mock delivery and tracking are pending. See [technical decisions](DECISIONS.md).

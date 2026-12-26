@@ -21,7 +21,7 @@ func generate(body string, service *generation.Service) *httptest.ResponseRecord
 	req := httptest.NewRequest(http.MethodPost, "/api/drafts/generate", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json; charset=utf-8")
 	rec := httptest.NewRecorder()
-	httpapi.NewRouter(health.Checker{}, nil, nil, service).ServeHTTP(rec, req)
+	httpapi.NewRouter(health.Checker{}, nil, nil, service, nil).ServeHTTP(rec, req)
 	return rec
 }
 

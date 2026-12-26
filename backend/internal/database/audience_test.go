@@ -33,7 +33,7 @@ func TestSeedAudience(t *testing.T) {
 	store := AudienceStore{DB: db}
 	got, err := store.Count(ctx, rule, anchor)
 	// Independent consent breakdown: 8 neither, 25 email only, 20 SMS only, 51 both.
-	if err != nil || got != (segment.Reach{Matched: 104, SMS: 71, Email: 76}) {
+	if err != nil || got.Reach != (segment.Reach{Matched: 104, SMS: 71, Email: 76}) {
 		t.Fatalf("reach: %+v, %v", got, err)
 	}
 
@@ -78,11 +78,11 @@ func TestSeedAudience(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err = store.Count(ctx, rule, anchor)
-	if err != nil || got != (segment.Reach{Matched: 104, SMS: 71, Email: 75}) {
+	if err != nil || got.Reach != (segment.Reach{Matched: 104, SMS: 71, Email: 75}) {
 		t.Fatalf("missing address: %+v, %v", got, err)
 	}
 	got, err = store.Count(ctx, segment.Rule{City: "O'Connor"}, anchor)
-	if err != nil || got != (segment.Reach{}) {
+	if err != nil || got.Reach != (segment.Reach{}) {
 		t.Fatalf("unknown city: %+v, %v", got, err)
 	}
 }

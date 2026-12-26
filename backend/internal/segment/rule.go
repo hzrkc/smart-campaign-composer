@@ -104,3 +104,8 @@ type Reach struct {
 func (r Reach) PlannedMessages() int {
 	return r.SMS + r.Email
 }
+
+type Preview struct {
+	Reach
+	Revision string `json:"audience_revision"`
+}

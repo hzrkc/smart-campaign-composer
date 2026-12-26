@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"smartcampaigncomposer/internal/approval"
 	"smartcampaigncomposer/internal/content"
 	"smartcampaigncomposer/internal/segment"
 )
@@ -68,26 +69,43 @@ func matchingUsers(rule segment.Rule, asOf time.Time) (string, []any, error) {
     )`, op, event, start, end))
 		}
 	}
-	query := `SELECT u.id, u.first_name,
+	query := `SELECT u.id, u.first_name, u.phone, u.email AS address,
         COALESCE(u.sms_opt_in AND u.phone ~ '[^[:space:]]', false) AS sms,
         COALESCE(u.email_opt_in AND u.email ~ '[^[:space:]]', false) AS email
     FROM users u WHERE ` + strings.Join(filters, " AND ")
 	return query, args, nil
 }
 
-// Count uses a single statement so every metric sees the same database snapshot.
-func (s AudienceStore) Count(ctx context.Context, rule segment.Rule, asOf time.Time) (segment.Reach, error) {
+func (s AudienceStore) Count(ctx context.Context, rule segment.Rule, asOf time.Time) (segment.Preview, error) {
+	audience, err := s.snapshot(ctx, rule, asOf)
+	return audience.Preview, err
+}
+
+// One ordered statement supplies the identities, personalization inputs and
+// eligible destinations used by both preview and approval.
+func (s AudienceStore) snapshot(ctx context.Context, rule segment.Rule, asOf time.Time) (approval.Audience, error) {
 	matches, args, err := matchingUsers(rule, asOf)
 	if err != nil {
-		return segment.Reach{}, err
+		return approval.Audience{}, err
 	}
 	if s.DB == nil {
-		return segment.Reach{}, errors.New("audience database unavailable")
+		return approval.Audience{}, errors.New("audience database unavailable")
 	}
-	var reach segment.Reach
-	err = s.DB.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE sms), count(*) FILTER (WHERE email)
-    FROM (`+matches+`) AS audience`, args...).Scan(&reach.Matched, &reach.SMS, &reach.Email)
-	return reach, err
+	var key []byte
+	if err := s.DB.QueryRow(ctx, "SELECT secret FROM audience_revision_key").Scan(&key); err != nil {
+		return approval.Audience{}, err
+	}
+	rows, err := s.DB.Query(ctx, `SELECT id, first_name,
+        CASE WHEN sms THEN phone ELSE '' END, CASE WHEN email THEN address ELSE '' END
+    FROM (`+matches+`) AS audience ORDER BY id`, args...)
+	if err != nil {
+		return approval.Audience{}, err
+	}
+	members, err := pgx.CollectRows(rows, pgx.RowToStructByPos[approval.Member])
+	if err != nil {
+		return approval.Audience{}, err
+	}
+	return approval.Snapshot(rule, members, key), nil
 }
 
 // Recipients reads only the inputs for personalization, never the destinations.

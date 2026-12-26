@@ -17,7 +17,7 @@ const complete = (city = 'İstanbul') => event('complete', {
   segment: { city }, sms: 'Selam', email_subject: 'Merhaba', email_body: 'Günaydın',
 })
 const audience = {
-  summary: 'City is "İstanbul"', as_of: '2026-12-26T12:15:37.123456Z',
+  summary: 'City is "İstanbul"', audience_revision: 'a'.repeat(64), as_of: '2026-12-26T12:15:37.123456Z',
   matched_users: 99, sms_reachable: 68, email_reachable: 72, total_planned_messages: 140,
 }
 function setup() {
@@ -125,6 +125,8 @@ it.each([
   () => Response.json({ ...audience, sms_reachable: null }),
   () => Response.json({ ...audience, as_of: 'invalid' }),
   () => Response.json({ ...audience, as_of: '123' }),
+  () => Response.json({ ...audience, audience_revision: null }),
+  () => Response.json({ ...audience, audience_revision: 'private' }),
   () => Response.json({ ...audience, matched_users: 65 }),
 ])('keeps failed previews separate from empty results and retries without generation %#', async respond => {
   const { fetch, view, submit } = setup()

@@ -41,7 +41,7 @@ func TestDraftRechecksCityCatalogAndPersonalization(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := &generation.Service{Provider: provider, Cities: store.Cities, Recipients: store.Recipients}
-	router := httpapi.NewRouter(health.Checker{}, store.Count, store.Recipients, service)
+	router := httpapi.NewRouter(health.Checker{}, store.Count, store.Recipients, service, nil)
 	check := func(want string) {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodPost, "/api/drafts/generate", strings.NewReader(`{"brief":"Istanbul için hatırlatma gönder."}`))

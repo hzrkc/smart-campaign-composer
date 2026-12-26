@@ -55,7 +55,7 @@ it('preserves the current brief and audience without repeating any requests', as
     .mockResolvedValueOnce(new Response('event: start\ndata: {"provider":"mock"}\n\nevent: complete\ndata: ' +
       JSON.stringify(draft) + '\n\n', { headers: { 'Content-Type': 'text/event-stream' } }))
     .mockResolvedValueOnce(Response.json({
-      summary: 'City is "Ankara"', as_of: '2026-12-26T12:15:37Z',
+      summary: 'City is "Ankara"', audience_revision: 'a'.repeat(64), as_of: '2026-12-26T12:15:37Z',
       matched_users: 598, sms_reachable: 399, email_reachable: 450, total_planned_messages: 849,
     }))
     .mockResolvedValueOnce(Response.json(reportFor(draft, 399, 450)))

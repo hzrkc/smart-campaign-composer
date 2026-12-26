@@ -14,7 +14,7 @@ const draft = {
   segment: { city: 'Ankara' }, sms: 'Merhaba {{first_name}}', email_subject: 'Selam', email_body: 'Günaydın',
 }
 const audience = {
-  summary: 'City is "Ankara"', as_of: '2026-12-26T12:15:37Z',
+  summary: 'City is "Ankara"', audience_revision: 'a'.repeat(64), as_of: '2026-12-26T12:15:37Z',
   matched_users: 99, sms_reachable: 68, email_reachable: 72, total_planned_messages: 140,
 }
 const frame = (name: string, payload: unknown) => 'event: ' + name + '\ndata: ' + JSON.stringify(payload) + '\n\n'
@@ -82,7 +82,7 @@ it('displays only provisional copy until complete replaces it and starts both ch
   expect(validate).toHaveBeenCalledOnce()
   expect(JSON.parse(validate.mock.calls[0][0].body as string)).toEqual(draft)
   expect(view.text()).toContain('Ready for approval')
-  expect(view.get('[aria-describedby="approval-help"]').attributes('disabled')).toBeDefined()
+  expect(view.get('[aria-describedby="approval-help"]').attributes('disabled')).toBeUndefined()
 })
 
 it.each([['sms', 160], ['email_subject', 80]] as const)('counts %s locally and coalesces edits', async (name, limit) => {

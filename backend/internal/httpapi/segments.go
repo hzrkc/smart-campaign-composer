@@ -9,7 +9,7 @@ import (
 	"smartcampaigncomposer/internal/segment"
 )
 
-type CountAudience func(context.Context, segment.Rule, time.Time) (segment.Reach, error)
+type CountAudience func(context.Context, segment.Rule, time.Time) (segment.Preview, error)
 
 func previewSegment(count CountAudience) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -36,7 +36,7 @@ func previewSegment(count CountAudience) http.HandlerFunc {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(struct {
-			segment.Reach
+			segment.Preview
 			Total   int       `json:"total_planned_messages"`
 			Summary string    `json:"summary"`
 			AsOf    time.Time `json:"as_of"`

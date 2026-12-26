@@ -24,7 +24,7 @@ func validate(body, media string, load httpapi.LoadRecipients) *httptest.Respons
 	req := httptest.NewRequest(http.MethodPost, "/api/content/validate", strings.NewReader(body))
 	req.Header.Set("Content-Type", media)
 	rec := httptest.NewRecorder()
-	httpapi.NewRouter(health.Checker{}, nil, load, nil).ServeHTTP(rec, req)
+	httpapi.NewRouter(health.Checker{}, nil, load, nil, nil).ServeHTTP(rec, req)
 	return rec
 }
 

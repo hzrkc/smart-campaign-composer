@@ -104,7 +104,7 @@ func checkField(text string, limit int, multiline bool, names []string) FieldRep
 	}
 
 	for _, name := range names {
-		rendered := render(text, name)
+		rendered := Render(text, name)
 		if strings.TrimSpace(name) == "" || invalidText(rendered, multiline) || strings.ContainsAny(rendered, "{}") {
 			field.InvalidCount++
 			continue
@@ -118,8 +118,8 @@ func checkField(text string, limit int, multiline bool, names []string) FieldRep
 	return field
 }
 
-// Normalize after the single substitution pass. Combining marks can cross a token boundary.
-func render(text, name string) string {
+// Render normalizes after the single substitution pass. Combining marks can cross a token boundary.
+func Render(text, name string) string {
 	return normalizeText(strings.ReplaceAll(text, firstName, name))
 }
 

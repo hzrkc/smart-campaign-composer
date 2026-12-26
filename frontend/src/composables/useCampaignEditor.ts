@@ -1,11 +1,13 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import type { Copy, Draft, Provider } from '../types/campaign'
+import { useApproval } from './useApproval'
 import { useAudiencePreview } from './useAudiencePreview'
 import { useContentValidation } from './useContentValidation'
 import { useDraftGeneration } from './useDraftGeneration'
 
 export function useCampaignEditor() {
   const brief = ref('')
+  const { state: approval, locked, review, confirm: approve, cancel: cancelApproval, retry: retryApproval, reset: resetApproval } = useApproval()
   const { state: generation, provider, partial, generate, reset } = useDraftGeneration()
   const { state: preview, load, reset: clearPreview } = useAudiencePreview()
   const { state: validation, check, reset: clearValidation } = useContentValidation()
@@ -19,6 +21,7 @@ export function useCampaignEditor() {
       draft.value.email_body !== original.value.email_body))
 
   function discard() {
+    resetApproval()
     confirmation.value = undefined
     original.value = draft.value = undefined
     source.value = undefined
@@ -26,7 +29,8 @@ export function useCampaignEditor() {
   }
 
   function refresh() {
-    if (generating.value || !draft.value) return
+    if (locked.value || generating.value || !draft.value) return
+    resetApproval()
     void load(draft.value.segment)
     check(draft.value)
   }
@@ -35,6 +39,7 @@ export function useCampaignEditor() {
   watch(brief, discard, { flush: 'sync' })
   watch(generation, result => {
     if (result.status === 'idle' || result.status === 'loading') {
+      resetApproval()
       clearPreview()
       clearValidation()
       return
@@ -49,7 +54,7 @@ export function useCampaignEditor() {
   }, { flush: 'sync' })
 
   function submit() {
-    if (generating.value || confirmation.value) return
+    if (locked.value || generating.value || confirmation.value) return
     if (dirty.value) confirmation.value = 'regenerate'
     else void generate(brief.value)
   }
@@ -63,20 +68,24 @@ export function useCampaignEditor() {
   }
 
   function edit(field: keyof Copy, text: string) {
-    if (!draft.value || generating.value || confirmation.value) return
+    if (locked.value || !draft.value || generating.value || confirmation.value) return
     // Each object is an immutable revision, even if the user retypes an earlier value.
     draft.value = { ...draft.value, [field]: text }
     check(draft.value, true)
   }
 
   function retryValidation() {
-    if (draft.value && !generating.value) check(draft.value)
+    if (!locked.value && draft.value && !generating.value) check(draft.value)
   }
 
   const lockReason = computed(() => {
     const current = draft.value
     const audience = preview.value
     const result = validation.value
+    if (approval.value.status === 'changed') return 'The audience changed. Refresh and review the new audience before approving.'
+    if (approval.value.status === 'rejected') return 'Approval was rejected. Refresh the audience and check the messages again.'
+    if (approval.value.status === 'conflict') return 'This approval key belongs to another request. Review existing approvals before trying again.'
+    if (locked.value) return 'Review in progress.'
     if (!current || generating.value || confirmation.value) return 'Waiting for a confirmed draft.'
     if (result.status === 'too_large') return 'Shorten the content to fit the 64 KiB request limit.'
     if (!current.sms.trim() || !current.email_subject.trim() || !current.email_body.trim() ||
@@ -93,10 +102,16 @@ export function useCampaignEditor() {
     return ''
   })
   const canApprove = computed(() => !lockReason.value)
+  function reviewApproval() {
+    if (canApprove.value && draft.value && preview.value.status === 'ready') {
+      review(draft.value, preview.value.audience)
+    }
+  }
   const visibleProvider = computed(() => draft.value && !generating.value ? source.value : provider.value)
 
   return {
     brief, generation, generating, provider: visibleProvider, partial, draft, preview, validation,
+    approval, locked, reviewApproval, approve, cancelApproval, retryApproval,
     dirty, confirmation, canApprove, lockReason, submit, confirm, edit, refresh, retryValidation,
   }
 }

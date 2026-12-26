@@ -24,10 +24,6 @@ import ThemeToggle from './components/ThemeToggle.vue'
 
   <main class="mx-auto max-w-4xl px-4 pt-8 pb-12 sm:px-8 sm:pt-11">
     <p class="mb-3 text-xs font-bold tracking-[0.16em] text-accent uppercase">Campaign workspace</p>
-    <h1 class="text-4xl font-semibold tracking-tight sm:text-5xl">New campaign</h1>
-    <p class="mt-3 mb-6 text-base leading-6 text-muted">
-      Describe your audience, offer and tone. Review your reach and edit the SMS and email copy.
-    </p>
     <CampaignComposer />
   </main>
 </template>
