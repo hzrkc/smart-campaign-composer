@@ -1,0 +1,14 @@
+[
+  { "input": "", "count": 0 },
+  { "input": "Çağrı", "count": 5 },
+  { "input": "İstanbul", "count": 8 },
+  { "input": "I\u0307", "count": 1 },
+  { "input": "e\u0301", "count": 1 },
+  { "input": "😀", "count": 1 },
+  { "input": "👍🏽", "count": 2 },
+  { "input": "🇹🇷", "count": 2 },
+  { "input": "👨‍👩‍👧‍👦", "count": 7 },
+  { "input": "  a\nb ", "count": 6 },
+  { "input": "a\r\nb\rc", "count": 5 },
+  { "input": "{{first_name}}", "count": 14 }
+]

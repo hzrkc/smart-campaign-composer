@@ -83,6 +83,8 @@ services:
 
   backend-test:
     profiles: ["test"]
+    volumes:
+      - ./tests/fixtures:/tests/fixtures:ro
     build:
       context: ./backend
       target: source
@@ -98,6 +100,8 @@ services:
 
   frontend-test:
     profiles: ["test"]
+    volumes:
+      - ./tests/fixtures:/home/node/tests/fixtures:ro
     build: ./frontend
     command: ["sh", "-c", "npm test && npm run build"]
 

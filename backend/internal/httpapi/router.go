@@ -9,9 +9,10 @@ import (
 	"smartcampaigncomposer/internal/health"
 )
 
-func NewRouter(checker health.Checker, count CountAudience) http.Handler {
+func NewRouter(checker health.Checker, count CountAudience, recipients LoadRecipients) http.Handler {
 	router := chi.NewRouter()
 	router.Post("/api/segments/preview", previewSegment(count))
+	router.Post("/api/content/validate", validateContent(recipients))
 	router.Get("/api/live", func(w http.ResponseWriter, _ *http.Request) {
 		writeHealth(w, http.StatusOK, "ok", nil)
 	})

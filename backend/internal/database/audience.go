@@ -9,12 +9,14 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"smartcampaigncomposer/internal/content"
 	"smartcampaigncomposer/internal/segment"
 )
 
 type AudienceStore struct {
 	DB interface {
 		QueryRow(context.Context, string, ...any) pgx.Row
+		Query(context.Context, string, ...any) (pgx.Rows, error)
 	}
 }
 
@@ -54,7 +56,7 @@ func matchingUsers(rule segment.Rule, asOf time.Time) (string, []any, error) {
     )`, op, event, start, end))
 		}
 	}
-	query := `SELECT u.id,
+	query := `SELECT u.id, u.first_name,
         COALESCE(u.sms_opt_in AND u.phone ~ '[^[:space:]]', false) AS sms,
         COALESCE(u.email_opt_in AND u.email ~ '[^[:space:]]', false) AS email
     FROM users u WHERE ` + strings.Join(filters, " AND ")
@@ -67,8 +69,28 @@ func (s AudienceStore) Count(ctx context.Context, rule segment.Rule, asOf time.T
 	if err != nil {
 		return segment.Reach{}, err
 	}
+	if s.DB == nil {
+		return segment.Reach{}, errors.New("audience database unavailable")
+	}
 	var reach segment.Reach
 	err = s.DB.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE sms), count(*) FILTER (WHERE email)
     FROM (`+matches+`) AS audience`, args...).Scan(&reach.Matched, &reach.SMS, &reach.Email)
 	return reach, err
+}
+
+// Recipients reads only the inputs for personalization, never the destinations.
+func (s AudienceStore) Recipients(ctx context.Context, rule segment.Rule, asOf time.Time) ([]content.Recipient, error) {
+	matches, args, err := matchingUsers(rule, asOf)
+	if err != nil {
+		return nil, err
+	}
+	if s.DB == nil {
+		return nil, errors.New("audience database unavailable")
+	}
+	rows, err := s.DB.Query(ctx, `SELECT first_name, sms, email
+    FROM (`+matches+`) AS audience WHERE sms OR email`, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[content.Recipient])
 }

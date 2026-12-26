@@ -1,6 +1,6 @@
 # Smart Campaign Composer
 
-The local workspace runs a Vue 3 brief editor, a Go health endpoint, PostgreSQL and Redis. It includes a synthetic audience for testing campaign rules.
+The local workspace runs a Vue 3 brief editor, a Go API, PostgreSQL and Redis. Preview a synthetic audience and validate personalized content through the API.
 
 ## Run locally
 
@@ -58,9 +58,31 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8080/api/segments/preview -
 
 At the seed timestamp the integration test expects 104 matches, 71 SMS recipients, 76 email recipients and 147 messages. The live endpoint uses the current time, so events on the lower boundary age out immediately. To test rejection, add `"age":25` to the rule. The API must reject the entire request.
 
+## Validate content
+
+`POST /api/content/validate` is read-only. Send an exact segment rule and three nonblank plain-text templates. Try this in PowerShell.
+
+```powershell
+$draft = @{
+  segment = @{ city = 'Ankara' }
+  sms = 'Merhaba {{first_name}} 👋'
+  email_subject = 'Sepetini unutma'
+  email_body = "Merhaba {{first_name}},`nSepetindeki ürünlere göz at."
+}
+$uri = 'http://127.0.0.1:8080/api/content/validate'
+Invoke-RestMethod -Method Post -Uri $uri -ContentType 'application/json; charset=utf-8' -Body ($draft | ConvertTo-Json -Depth 6) | ConvertTo-Json -Depth 6
+```
+
+- SMS allows 160 Unicode code points and the subject allows 80 after NFC normalization. Spaces count. Both the template and every reachable recipient's rendered text must fit. Nothing is truncated. The email body has no separate character limit.
+- The brief counter uses the same counting rule. `😀` counts as one, `👍🏽` as two and `👨‍👩‍👧‍👦` as seven. The Go API has final say. The 160 limit cannot predict real SMS segment counts or cost under GSM-7 or UCS-2 encoding.
+- Only exact `{{first_name}}` tokens are supported. Each counts as 14 before substitution. Literal braces and unresolved tokens fail validation.
+- In both templates and rendered text, CRLF (`\r\n`) and CR (`\r`) become LF (`\n`) before counting and validation. SMS and email body allow line breaks and count each as one character. The subject rejects all line breaks. All fields reject other control characters.
+- HTTP 200 reports `valid`, per-channel `reachable` counts and summaries for `sms.message`, `email.subject` and `email.body`. A `template_error` skips rendering that field. Otherwise, `invalid_count` counts malformed renders. The remaining renders determine `max_rendered_length` and `overflow_count`. Empty channels have zero render metrics. Valid content can have zero reach. This check neither freezes an audience nor authorizes delivery.
+- Try setting `$draft.sms = '{{coupon}}'` and repeating the request. Expect `valid: false` and `invalid_placeholder`. Invalid JSON, missing keys or an invalid segment return 400. The request limit is 64 KiB including an 8 KiB maximum for the segment (413). Use `application/json` (415 otherwise). An unavailable audience lookup returns 503.
+
 ## Test
 
-With Make installed, run `make test`. Go tests use dedicated PostgreSQL and Redis containers with temporary storage and a fresh schema per database setup test. The suite also runs Vue component tests, TypeScript checks and the Vite build. It needs neither a running application nor a browser image.
+With Make installed, run `make test`. The backend runs `go vet ./...` before the Go tests. Tests use dedicated PostgreSQL and Redis containers with temporary storage and a fresh schema per database setup test. The suite also runs Vue tests, TypeScript checks and the Vite build. Compose mounts [the shared Unicode cases](tests/fixtures/unicode.json) read-only in both test containers. No running application or browser image is required.
 
 On hosts without Make, run the same commands directly from the repository root.
 

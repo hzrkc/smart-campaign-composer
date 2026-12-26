@@ -22,6 +22,18 @@ The product supports 1 through 365 whole days of history to keep the campaign wi
 
 Use parameterized EXISTS and NOT EXISTS predicates to preserve one row per user even after repeated activity. Compute reach in a single PostgreSQL statement so all counts share a snapshot. Consent and a nonblank destination determine channel reach separately from segment membership. Missing destinations produce explicit false values so row-level reads into Go booleans agree with the aggregate counts. A preview does not freeze recipients or authorize delivery.
 
+## Counting and validating personalized copy
+
+Count Unicode code points after NFC using Go's `utf8.RuneCountInString` and TypeScript's `Array.from`. This handles canonically equivalent Turkish letters and avoids counting UTF-16 surrogate pairs twice. Go makes the final decision. Both test suites read one fixture from a read-only Compose mount so their Docker build contexts stay separate.
+
+Normalize CRLF and lone CR to LF before counting and checking control characters, both in templates and after substitution. This keeps Windows line endings consistent with the Vue counter. SMS and email body allow LF as the only control character. The single-line subject rejects all three line endings.
+
+A combined emoji can contain several code points. Grapheme segmentation would add another version-sensitive algorithm to both runtimes. The 160 and 80 limits are product rules. Real SMS capacity depends on GSM-7 or UCS-2 encoding and multipart overhead. The composer does not estimate carrier segments or cost.
+
+Require each template to pass even if no recipients are reachable or a short name would bring the message under its limit. Replace all exact `{{first_name}}` tokens in one pass, normalize the entire result again and reject leftover braces or invalid controls. An inserted name cannot introduce another substitution. Check overflow only on the channels reachable for that recipient.
+
+Reuse the preview query in one read-only PostgreSQL statement. For the demo audience, materialize first names and eligibility flags in memory so rendering holds no database connection. Return only aggregate results and fixed error codes. At approval we must revalidate against the actual snapshot because names and consent can change after preview.
+
 ## PostgreSQL owns durable work, Redis coordinates rate limits
 
 PostgreSQL and Redis run in Compose. The delivery design below is agreed but has not been implemented or load-tested.

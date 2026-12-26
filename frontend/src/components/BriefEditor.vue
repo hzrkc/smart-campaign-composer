@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { countCharacters } from '../content'
 
 const brief = ref('')
 const input = ref<HTMLTextAreaElement>()
@@ -33,7 +34,7 @@ function loadExample() {
     ></textarea>
     <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-5 py-4 text-sm text-slate-500 sm:px-7">
       <span>SMS &amp; email</span>
-      <span>{{ Array.from(brief).length }} characters</span>
+      <span>{{ countCharacters(brief) }} characters</span>
     </div>
   </section>
   <p class="mt-4 text-sm leading-6 text-slate-500">

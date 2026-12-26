@@ -32,7 +32,7 @@ The Vue UI and Go health endpoint run after database initialization. Redis start
 - Use `segment.Parse` for untrusted rule JSON. Accept integer event windows of 1–365 days. Bind SQL parameters using a single server-controlled UTC reference time truncated to microseconds. Test both inclusive boundaries.
 - Show a readable segment summary, matched users, SMS reach, email reach and planned message count. A user reachable on both channels contributes two messages. Only message content is editable.
 - Streamed content is provisional. Ignore stale generations. Require complete, validated content before approval. Check semantic fidelity separately from JSON validity, including invented discounts, coupons and free shipping.
-- Validate edited and generated copy equally. Limit SMS to 160 characters and email subjects to 80, both as templates and after rendering `{{first_name}}` for every planned recipient. Block approval on overflow. Never truncate silently.
+- Validate edited and generated copy equally. Count NFC Unicode code points with Go as the authority. Enforce SMS 160 and subject 80 on templates and after single-pass `{{first_name}}` rendering for each reachable channel. Block approval on overflow. Never truncate silently.
 - Freeze approved content and eligible recipient-channel pairs at approval. Never add recipients later. Recheck current channel consent immediately before every attempt, including retries. On revocation, stop new sends and record `skipped_opted_out` without erasing any prior acceptance evidence.
 
 ## Delivery guarantees

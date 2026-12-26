@@ -63,7 +63,7 @@ func newHandler(databaseURL, redisAddr string) (http.Handler, func(), error) {
 		},
 	}
 	audience := database.AudienceStore{DB: db}
-	return httpapi.NewRouter(checker, audience.Count), func() {
+	return httpapi.NewRouter(checker, audience.Count, audience.Recipients), func() {
 		db.Close()
 		_ = cache.Close()
 	}, nil
