@@ -246,7 +246,11 @@ docker compose up --build --attach backend-test --exit-code-from backend-test po
 docker compose run --rm --build --no-deps frontend-test
 ```
 
-### Optional browser tests
+### Continuous integration
+
+The [GitHub Actions workflow](.github/workflows/ci.yml) runs two independent jobs on pushes and pull requests. Each uses a separate Ubuntu runner with read-only repository access. `make test` covers the backend and frontend. `make test-e2e` runs the Chromium suite. Both use Docker and run without API keys. CI never runs the paid `make eval-live` target.
+
+### Browser tests (optional locally)
 
 Run `make test-e2e` with Docker Compose v2.24.4 or newer. The first run downloads a separate Playwright image. The regular `make test` target never builds that image. No host browser, Node installation or API key is needed.
 
@@ -281,4 +285,4 @@ Vite serves the Vue UI and proxies `/api` to Go. Drafts stream over SSE. Approva
 - **Local demo** — Use synthetic data only. There is no authentication. Anyone with access to the app and a campaign ID can read approved templates and aggregate progress. Drafts and edits clear on reload. Save the approved URL because there is no campaign list.
 - **Model evidence** — Verification used Mock, recorded test fixtures and a local Claude HTTP simulator. No live Claude result is claimed. A marketer must still check the targeting and offer before approval.
 - **Delivery** — An opt-out or Redis outage cannot retract an already authorized request. Pacing relies on direct communication with the local simulator. Readiness checks connectivity and acceptance does not establish inbox delivery.
-- **Scope** — Scheduling, A/B variants, per-recipient language selection and a hosted CI pipeline are outside this submission. Local automated checks are described under [Test](#test).
+- **Scope** — Scheduling, A/B variants and per-recipient language selection are outside this submission.
