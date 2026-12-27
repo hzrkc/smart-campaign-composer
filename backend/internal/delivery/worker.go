@@ -4,7 +4,7 @@ package delivery
 import (
 	"context"
 	"errors"
-	"net/http"
+	"log/slog"
 	"time"
 
 	"smartcampaigncomposer/internal/mockprovider"
@@ -68,7 +68,7 @@ func (w Worker) Step(ctx context.Context) (bool, error) {
 	if err != nil {
 		return true, w.unsent(ctx, lease, err)
 	}
-	if permit.Release == nil || permit.Check == nil || permit.Cooldown == nil {
+	if permit.Release == nil || permit.Check == nil || permit.Cooldown == nil || permit.Reset == nil {
 		return true, w.unsent(ctx, lease, errors.New("invalid channel permit"))
 	}
 	defer permit.Release()
@@ -92,14 +92,21 @@ func (w Worker) Step(ctx context.Context) (bool, error) {
 	payload.onArrival = permit.Release
 	result := w.Send(work, payload)
 	var pauseErr error
-	if result.Status == http.StatusTooManyRequests {
-		// A Redis failure must not discard the provider's response or its
-		// full Retry-After floor in PostgreSQL.
-		pause, stop := context.WithTimeout(context.WithoutCancel(ctx), 500*time.Millisecond)
-		pauseErr = permit.Cooldown(pause, result.RetryAfter)
+	if result.Outcome == "unsent" || serviceSignal(result.Status) || result.Outcome == "accepted" {
+		// Preserve the PostgreSQL outcome even when Redis fails after Send.
+		update, stop := context.WithTimeout(context.WithoutCancel(ctx), 500*time.Millisecond)
+		if result.Outcome == "accepted" {
+			pauseErr = permit.Reset(update)
+		} else {
+			pauseErr = permit.Cooldown(update, result.RetryAfter)
+		}
 		stop()
 	}
 	permit.Release()
+	if result.Outcome == "unsent" {
+		slog.Warn("Delivery deferred", "reason", "provider_unreachable", "channel", lease.Channel)
+		return true, w.unsent(ctx, lease, pauseErr)
+	}
 	// Persist evidence even when SIGTERM cancelled an in-flight request.
 	finish, stop := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	defer stop()
@@ -110,7 +117,7 @@ func (w Worker) Step(ctx context.Context) (bool, error) {
 	return true, errors.Join(err, pauseErr)
 }
 
-// Only safe before Send. A coordination outage must not spend the retry budget.
+// Only safe when no request was sent, including a failed connection attempt.
 func (w Worker) unsent(ctx context.Context, lease Lease, cause error) error {
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	defer cancel()

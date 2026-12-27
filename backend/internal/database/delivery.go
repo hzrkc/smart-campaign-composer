@@ -115,9 +115,12 @@ func (s DeliveryStore) Authorize(ctx context.Context, l delivery.Lease) (deliver
 func attemptHistory(ctx context.Context, tx pgx.Tx, id int64) (delivery.History, time.Time, error) {
 	var h delivery.History
 	var now time.Time
-	err := tx.QueryRow(ctx, `SELECT count(*), COALESCE(bool_or(outcome='accepted'),false),
+	err := tx.QueryRow(ctx, `SELECT count(*),
+        count(*) FILTER (WHERE http_status = ANY($2::integer[])),
+        COALESCE(min(started_at), statement_timestamp()), COALESCE(bool_or(outcome='accepted'),false),
         COALESCE(bool_or(outcome='unknown'),false), clock_timestamp()
-        FROM delivery_attempts WHERE recipient_id=$1`, id).Scan(&h.Count, &h.Accepted, &h.Uncertain, &now)
+        FROM delivery_attempts WHERE recipient_id=$1`, id, delivery.ServiceStatuses()).
+		Scan(&h.Count, &h.ServiceRejections, &h.FirstAttempt, &h.Accepted, &h.Uncertain, &now)
 	return h, now, err
 }
 

@@ -77,7 +77,7 @@ func TestDeliveryNoHiddenRetryOnReusedConnection(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if got := send(ctx, testPayload()); got.Outcome != "unknown" || hits.Load() != 2 {
+	if got := send(ctx, testPayload()); got.Outcome != "unsent" || hits.Load() != 2 {
 		t.Fatal("cancelled request was sent")
 	}
 }

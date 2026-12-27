@@ -27,6 +27,7 @@ func alwaysAvailable(context.Context) (delivery.Channels, error) { return bothCh
 // Queue tests isolate pacing. The multi-worker integration suite uses real Redis.
 func immediatePermit(context.Context, delivery.Lease) (delivery.Permit, error) {
 	return delivery.Permit{
+		Reset:    func(context.Context) error { return nil },
 		Cooldown: func(context.Context, string) error { return nil },
 		Check:    func(context.Context) error { return nil },
 		Release:  func() {},

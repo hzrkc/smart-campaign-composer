@@ -1,6 +1,6 @@
 # AI development record
 
-The project used OpenAI Codex for requirements analysis, architecture, implementation, tests, troubleshooting, review and documentation. The conversation records the owner's decisions and independent checks alongside the assistant's work. It spans the initial brief through the preparation of this local submission.
+The project used OpenAI Codex for requirements analysis, architecture, implementation, tests, troubleshooting, review and documentation. This export covers the initial brief through the owner's approval of the provider outage changes. It includes the original scheduling and hardening discussions and the owner's independent audit findings.
 
 | File | Contents |
 | --- | --- |
@@ -13,4 +13,6 @@ The transcript keeps the original language and wording, including interim propos
 
 Codex used the Pages integration to read the opening prompt, local shell and file tools for development, web search for technical references and browser automation to check the local UI. Docker ran the application, Go and Vue tests, and Playwright. The Claude API adapter is part of the product. Offline tests used Mock, test fixtures and local HTTP responses. They provide no live Claude evidence.
 
-The available project record is a single Codex thread. No separate Claude Code session or Claude.ai link was supplied for this export. Prompt preparation outside the recorded thread cannot be verified from it. The export ends at the packaging step. A later review or change requires a refreshed export before publication.
+The provider outage task was supplied as pasted text. Its full text appears inline in the conversation. The [verification record](../README.md#verification-record) describes the local Compose outage tests. The separate four-worker measurement with 5% HTTP 503 responses came from the owner's independent audit and is documented under [Global channel pacing](../DECISIONS.md#global-channel-pacing).
+
+The available project record is a single Codex thread. No separate Claude Code session or Claude.ai link was supplied for this export. Prompt preparation outside the recorded thread cannot be verified from it. The export ends at the packaging step before the local commit. A later review or change requires a refreshed export before publication.

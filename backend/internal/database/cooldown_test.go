@@ -15,7 +15,7 @@ const smsPause = "composer:cooldown:sms"
 func clearPause(t *testing.T, p delivery.Pacer) {
 	t.Helper()
 	t.Cleanup(func() {
-		if err := p.Redis.Del(context.Background(), smsPause).Err(); err != nil {
+		if err := p.Redis.Del(context.Background(), smsPause, smsFailures).Err(); err != nil {
 			t.Error(err)
 		}
 	})

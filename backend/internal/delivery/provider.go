@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"regexp"
+	"sync/atomic"
 	"time"
 
 	"smartcampaigncomposer/internal/strictjson"
@@ -38,15 +39,22 @@ func NewSender(endpoint string) func(context.Context, Payload) Result {
 		req.GetBody = nil
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Idempotency-Key", p.Key)
+		// Even a DNS timeout can be wrapped as a context error. Only GotConn
+		// tells us whether the transport obtained a connection for this POST.
+		var connected atomic.Bool
+		trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }}
 		if p.onArrival != nil {
 			// The Go provider emits 100 Continue on its first body read, after
 			// recording arrival. Other servers keep the permit until Do returns.
 			req.Header.Set("Expect", "100-continue")
-			trace := &httptrace.ClientTrace{Got100Continue: p.onArrival}
-			req = req.WithContext(httptrace.WithClientTrace(req.Context(), trace))
+			trace.Got100Continue = p.onArrival
 		}
+		req = req.WithContext(httptrace.WithClientTrace(req.Context(), trace))
 		resp, err := client.Do(req)
 		if err != nil {
+			if !connected.Load() {
+				return Result{Outcome: "unsent"}
+			}
 			return unknown
 		}
 		defer resp.Body.Close()
@@ -55,7 +63,7 @@ func NewSender(endpoint string) func(context.Context, Payload) Result {
 			return unknown
 		}
 		// Publish throttling promptly even if the error body stalls.
-		if status == http.StatusTooManyRequests {
+		if serviceSignal(status) {
 			return Result{Outcome: "retry_pending", Status: status, RetryAfter: resp.Header.Get("Retry-After")}
 		}
 		unknown.Status = status

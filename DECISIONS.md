@@ -120,17 +120,23 @@ Start one worker by default to dispatch due jobs automatically. Use `--scale wor
 
 ## Retry budget and evidence
 
-Use three authorizations per job, including the first and any interrupted by a crash. Counting before the POST bounds repeated crashes even in the narrow window where no bytes reached the provider. Recheck the budget and live consent when recovering an expired lease. Every replay uses the original job's unique key and frozen payload.
+Keep the total authorization count for backoff and reporting. Subtract recorded HTTP 429, 502, 503 and 504 responses when checking the three-attempt budget. HTTP 408 and 500, uncertain results and incomplete authorizations with NULL status still count. The simulator's temporary 500 is specific to one key. Pausing the channel on each such failure would stall unrelated jobs.
 
-Persist the result and next eligible time in one transaction. Use the database clock and the later of exponential backoff (one or two seconds) and a valid provider deadline, then add less than 250 ms of jitter. Empty, malformed or past Retry-After values fall back to local backoff. An overflowing all-digit delay is parked in year 9999 to avoid an immediate retry.
+A service rejection at or after one hour from the earliest recorded authorization ends the job as `failed`, or `unknown` if a previous attempt was uncertain. Check this window only when saving a new service rejection. A job whose Retry-After exceeds an hour can still succeed on its next attempt. A valid receipt resolves uncertainty. Operator requeue remains out of scope.
 
-Keep attempt evidence independent of the job state. The simulator rejects transient requests before acceptance with HTTP 429 or 500. Retry those responses, other 5xx, HTTP 408 and uncertain outcomes. A lost response may hide a committed acceptance. An uncertain history without a receipt remains unknown at exhaustion, even if the final attempt was rejected. Provider observations remain independent of worker decisions.
+Persist the result and next eligible time together using the database clock. The local delay doubles from one second, including less than 250 ms of jitter up to a 60-second cap. Honor a later Retry-After in full. An overflowing all-digit delay is parked in year 9999. Recheck consent and reuse the frozen payload and provider key. A 502 or 504 can hide an upstream acceptance, so safe retries depend on the provider retaining that key.
 
-A sustained 503 outage can exhaust all three attempts before the provider recovers. Three explicit rejections leave the job failed. Prior ambiguous outcomes can leave it unknown. Recovery alone does not restart terminal jobs. Operator requeue is out of scope.
+Use `httptrace.GotConn` to distinguish a transport failure before connection acquisition, including a stalled DNS lookup, from a possible submission. In the first case, pause the channel and call `ReturnUnsent` to remove only this authorization. If no connection is ever obtained, the job can wait indefinitely, as during a Redis outage. After connection acquisition a transport error counts as uncertain. A crash before cleanup also leaves an uncertain attempt.
 
 ## Global channel pacing
 
-On a 429, share a positive Retry-After delay across workers for the affected channel. Accept seconds or an HTTP-date. Cap the Redis pause at 60 seconds to bound the impact of a bad header. A Lua script extends the remaining TTL only when the new delay is longer. PostgreSQL retains the individual job's full deadline even if the Redis write fails. A Redis reset can lose the shared pause. Other requests may already be in flight when the first 429 arrives.
+A 429, 502, 503 or 504 pauses only the affected channel. Accept Retry-After seconds or an HTTP-date. A valid future deadline can extend a pause up to 60 seconds. Otherwise, including failed connections, use one Redis script to increment a channel counter and pause for 1, 2, 4, 8, 16, 32 and then 60 seconds. Late replies without a valid deadline during a pause neither extend it nor increment the counter. The counter expires after five minutes without another increment. An acceptance clears the counter without canceling an active pause.
+
+Without a usable Retry-After, even one service rejection pauses the channel for at least one second. Occasional 503s can therefore cut throughput sharply when the provider is otherwise healthy. In an independent audit reported by the owner, four workers delivered about 116 messages per second under normal conditions and about 30 when 5% of requests returned 503. No messages were lost. We accept this throughput cost to preserve queued messages during outages.
+
+If a graceful worker shutdown cancels a request just before connection acquisition, the worker safely returns the unsent job to the queue. It also starts a one-second pause on the first such failure and logs `provider_unreachable`. That log entry alone cannot distinguish shutdown from a provider outage.
+
+A Redis write failure cannot prevent recording the provider result and per-job deadline in PostgreSQL. Loss of Redis state clears both pause and counter. An already dispatched request can still complete.
 
 The availability read can go stale. A Lua script checks for cooldown and takes a permit atomically using SET NX and a ten-second expiry. A worker that loses the race releases its unsent claim and polls again. The lease token identifies the owner. The winner waits a full 10 ms outside any database transaction, even on a cold start. Workers cannot save credits or reserve future slots. Check ownership and cooldown before consent and again before sending.
 

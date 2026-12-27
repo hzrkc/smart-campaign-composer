@@ -11,6 +11,7 @@ import (
 
 const (
 	maxCooldown = time.Minute
+	failureTTL  = 5 * time.Minute
 	channelGap  = time.Second / 100
 	// Longer than the worker's entire claim-to-send context. A crashed
 	// worker can delay a channel but cannot leave it locked indefinitely.
@@ -22,6 +23,7 @@ var errChannelBusy = errors.New("channel busy")
 type Channels struct{ SMS, Email bool }
 
 type Permit struct {
+	Reset    func(context.Context) error
 	Cooldown func(context.Context, string) error
 	Check    func(context.Context) error
 	Release  func()
@@ -30,6 +32,7 @@ type Permit struct {
 type Pacer struct{ Redis *redis.Client }
 
 func permitKey(channel string) string   { return "composer:dispatch:" + channel }
+func failureKey(channel string) string  { return "composer:failures:" + channel }
 func cooldownKey(channel string) string { return "composer:cooldown:" + channel }
 
 // This is a pre-claim hint. Acquire and both checks enforce coordination
@@ -51,10 +54,19 @@ var takePermit = redis.NewScript(`
     return 0
 `)
 
-// Concurrent late responses can extend a pause but never shorten it.
+// A valid provider deadline can extend a pause. Without a deadline,
+// concurrent replies for the same outage must only count as one probe.
 var extendCooldown = redis.NewScript(`
-    if redis.call('PTTL', KEYS[1]) < tonumber(ARGV[1]) then
-        redis.call('SET', KEYS[1], '1', 'PX', ARGV[1])
+    local remaining = redis.call('PTTL', KEYS[1])
+    local delay = tonumber(ARGV[1])
+    if delay == 0 then
+        if remaining ~= -2 then return 0 end
+        local failures = redis.call('INCR', KEYS[2])
+        redis.call('PEXPIRE', KEYS[2], ARGV[2])
+        delay = math.min(1000 * 2 ^ math.min(failures - 1, 6), tonumber(ARGV[3]))
+    end
+    if remaining < delay then
+        redis.call('SET', KEYS[1], '1', 'PX', delay)
     end
     return 1
 `)
@@ -82,15 +94,14 @@ func (p Pacer) Acquire(ctx context.Context, l Lease) (Permit, error) {
 	if ok != 1 {
 		return Permit{}, errChannelBusy
 	}
+	failures := failureKey(l.Channel)
 	permit := Permit{
+		Reset: func(ctx context.Context) error { return p.Redis.Del(ctx, failures).Err() },
 		Cooldown: func(ctx context.Context, retryAfter string) error {
 			now := time.Now()
-			wait := min(retryFloor(now, retryAfter).Sub(now), maxCooldown)
-			if wait <= 0 {
-				return nil
-			}
+			wait := max(0, min(retryFloor(now, retryAfter).Sub(now), maxCooldown))
 			ms := (wait + time.Millisecond - 1) / time.Millisecond
-			return extendCooldown.Run(ctx, p.Redis, []string{pause}, int64(ms)).Err()
+			return extendCooldown.Run(ctx, p.Redis, []string{pause, failures}, int64(ms), failureTTL.Milliseconds(), maxCooldown.Milliseconds()).Err()
 		},
 		Check: func(ctx context.Context) error {
 			keys, err := p.Redis.MGet(ctx, key, pause).Result()

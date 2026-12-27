@@ -3,19 +3,37 @@ package delivery
 import (
 	"math/rand/v2"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 )
 
-// Count authorizations, including attempts interrupted by a crash.
-const MaxAttempts = 3
+const (
+	MaxAttempts   = 3
+	serviceWindow = time.Hour
+)
+
+// ServiceStatuses is shared by the HTTP adapter, worker and SQL history query.
+func ServiceStatuses() []int {
+	return []int{http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout}
+}
+
+func serviceSignal(status int) bool {
+	return slices.Contains(ServiceStatuses(), status)
+}
 
 type History struct {
-	Count     int
-	Accepted  bool
-	Uncertain bool
+	Count             int // All authorizations drive the per-job backoff.
+	ServiceRejections int
+	FirstAttempt      time.Time
+	Accepted          bool
+	Uncertain         bool
 }
+
+// A crash has no status and spends a normal attempt. Check the service
+// window only on a new rejection, so even a long Retry-After gets a probe.
+func (h History) exhausted() bool { return h.Count-h.ServiceRejections >= MaxAttempts }
 
 // StopBeforeSend also bounds recovery after repeated worker crashes.
 func (h History) StopBeforeSend(allowed bool) string {
@@ -24,7 +42,7 @@ func (h History) StopBeforeSend(allowed bool) string {
 		return "skipped_opted_out"
 	case h.Accepted:
 		return "accepted"
-	case h.Count >= MaxAttempts:
+	case h.exhausted():
 		if h.Uncertain {
 			return "unknown"
 		}
@@ -39,18 +57,20 @@ func (h History) Next(now time.Time, r Result) (string, time.Time) {
 	if h.Accepted || r.Outcome == "accepted" {
 		return "accepted", time.Time{}
 	}
-	if r.Outcome == "failed" || h.Count >= MaxAttempts {
+	expired := serviceSignal(r.Status) && !now.Before(h.FirstAttempt.Add(serviceWindow))
+	if r.Outcome == "failed" || h.exhausted() || expired {
 		if h.Uncertain || r.Outcome == "unknown" {
 			return "unknown", time.Time{}
 		}
 		return "failed", time.Time{}
 	}
-	backoff := time.Second << max(0, h.Count-1)
-	earliest := now.Add(backoff)
-	if floor := retryFloor(now, r.RetryAfter); floor.After(earliest) {
-		earliest = floor
+	// Saturate before shifting. A long outage can generate many probes.
+	backoff := min(time.Second<<min(6, max(0, h.Count-1)), maxCooldown)
+	jitter := rand.N(250 * time.Millisecond)
+	if floor := retryFloor(now, r.RetryAfter); floor.After(now.Add(backoff)) {
+		return "retry_pending", floor.Add(jitter)
 	}
-	return "retry_pending", earliest.Add(rand.N(250 * time.Millisecond))
+	return "retry_pending", now.Add(min(backoff+jitter, maxCooldown))
 }
 
 func retryFloor(now time.Time, value string) time.Time {

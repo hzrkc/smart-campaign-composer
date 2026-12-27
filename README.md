@@ -212,9 +212,11 @@ Repeat the counts until processing stops. Stop these workers with `docker compos
 - All workers share one Redis permit per channel across campaigns, including retries. The next owner waits at least 10 ms before attempting a send. Redis errors pause dispatch. Throughput can be lower than 100 attempts per second per channel. Idle periods grant no extra capacity.
 - Workers read live channel consent immediately before dispatch. Revoked consent produces `skipped_opted_out` without a new provider call. The destination and personalized text come from approval.
 - A worker crash leaves a 15-second lease. Another worker can recover the job and reuse the same provider key. A replay and an initial acceptance both produce `accepted`.
-- Workers skip channels with a busy permit or a shared cooldown when claiming due jobs. A 429 with a valid future `Retry-After` pauses new attempts on that channel across workers for up to 60 seconds. The other channel stays eligible. Already dispatched requests can still complete. The affected job keeps its full retry deadline in PostgreSQL.
-- A job has up to three authorized attempts, including the first. HTTP 408, 429, 5xx and uncertain results such as timeouts, disconnects and invalid receipts schedule another attempt if budget remains. Other 4xx responses stop retries.
-- For `retry_pending` jobs, PostgreSQL stores the earliest retry time in `available_at`. Backoff starts at one second, then two seconds. A later `Retry-After` in seconds or HTTP-date takes precedence. Each delay includes up to 250 ms of extra jitter. No worker sleeps on a job while waiting for its retry time.
+- Workers skip busy or paused channels. HTTP 429, 502, 503 and 504 pause the affected channel across workers. A future `Retry-After` (seconds or HTTP-date) sets the shared pause up to 60 seconds. With a missing, invalid or expired header, consecutive failed probes pause for 1, 2, 4, 8, 16, 32 and then 60 seconds. Acceptance resets the counter. Redis state loss clears the pause and counter. Requests already in flight can still complete.
+- These four service responses do not consume the three-attempt budget. A new service rejection at or after one hour from the first recorded attempt ends the job as `failed` or, with earlier uncertainty, `unknown`. The window is checked after the response. Even a longer provider deadline allows another probe. Safe retries after 502 or 504 depend on the provider retaining the idempotency key.
+- HTTP 408, 500, other non-service 5xx responses, uncertain outcomes and attempts interrupted by a crash consume the three-attempt budget without pausing the channel. Other permanent 4xx responses stop retries.
+- If the transport never obtains a connection, the worker logs `provider_unreachable`, pauses the channel and returns the unsent job without an attempt. A provider that stays unreachable can leave jobs waiting indefinitely, as can an ongoing Redis outage. Transport errors after connection acquisition remain uncertain.
+- PostgreSQL stores the next eligible time in `available_at`. Per-job backoff doubles from one second based on all recorded authorizations, with less than 250 ms of jitter and a 60-second cap. A later valid `Retry-After` is honored in full even if the shared cooldown is shorter.
 - An unresolved timeout remains `unknown` if retries run out. Definite failures end as `failed`. A valid receipt resolves a prior uncertain attempt. If consent is revoked, the job stops as `skipped_opted_out` and earlier attempt evidence remains available.
 - `delivery_attempts` records authorizations and responses. Compare them with `mock_provider_attempts` to check what reached the simulator. An interrupted attempt can remain unknown even after a later attempt resolves the job.
 
@@ -268,6 +270,16 @@ Reserve the Compose project name `smart-campaign-composer-e2e` for this target. 
 Local Docker verification passed `make test` (Go vet, backend tests with PostgreSQL and Redis, 125 frontend tests, type checking and build), Go `-race` and `make test-e2e` (4 Chromium scenarios). The scheduling scenario converts Istanbul local time to UTC, reloads while scheduled and follows automatic dispatch to completion. Tests use Mock and local HTTP fixtures. No paid Claude call was made.
 
 The earlier clean-clone check at `3cbe67d` started without a root `.env` or Anthropic key and seeded 3,000 users and 4,996 events. With workers stopped, the Turkish example queued 140 jobs. After two workers started, the simulator recorded 68 SMS and 72 email requests with 140 distinct acceptance IDs. This is a fresh-seed observation. Relative time windows change as the seed ages.
+
+In separate Compose projects, an external HTTP service returned 503 without Retry-After, then forwarded requests to the healthy simulator. Only the worker image changed between runs. The table shows observed rejections during the outage and unique provider acceptances after recovery. Counts depend on timing and worker concurrency.
+
+| Jobs / workers | Outage | `ec5dfac` rejections → acceptances | Updated worker rejections → acceptances |
+| --- | --- | --- | --- |
+| 3 / 1 | 20 s | 9 → 0 | 10 → 3 |
+| 849 / 1 | 35 s | 1,358 → 849 | 12 → 849 |
+| 849 / 4 | 35 s | 2,547 → 0 | 12 → 849 |
+
+In a separate 40-second provider shutdown, the original worker ended all three jobs as unknown. The updated worker retained zero attempts during the shutdown and completed all three jobs after restart. No operator requeue was used.
 
 ## Evaluate generated campaigns
 

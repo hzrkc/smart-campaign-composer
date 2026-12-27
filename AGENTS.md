@@ -23,7 +23,7 @@ The Vue UI, Go API and private mock provider run after database initialization. 
 - Keep Go HTTP handlers limited to request parsing and response formatting. Separate business rules from database access.
 - Give each major Vue screen section its own component. Keep API calls and SSE lifecycles in composables.
 - PostgreSQL owns users, events, consent, approved content, recipient snapshots, durable delivery jobs, retry scheduling and results. Commit approval and job creation in one transaction.
-- Redis coordinates per-channel pacing and bounded 429 cooldowns. Pause dispatch if coordination is unavailable. Keep waiting and provider I/O outside database transactions.
+- Redis coordinates pacing, shared cooldowns and consecutive failed probes per channel. Pause dispatch if coordination is unavailable. Keep waiting and provider I/O outside database transactions.
 
 ## Campaign rules
 
@@ -40,7 +40,9 @@ The Vue UI, Go API and private mock provider run after database initialization. 
 
 - Enforce one logical delivery per (campaign_id, user_id, channel). Reuse the same Idempotency-Key and payload across provider retries. Test concurrent approvals, worker recovery and connection loss after acceptance. A timeout alone does not establish failure.
 - Pace all attempts, including retries, across workers and campaigns at up to 100 per second per channel, without catch-up bursts. Measure actual requests at the provider, including after Redis recovery.
-- Respect Retry-After on 429 responses in both seconds and HTTP-date formats. Skip busy or cooling channels during claim. Preserve each job’s full retry deadline even when the shared cooldown is capped. Keep attempt counts, unique provider acceptances and unresolved outcomes distinguishable. Provider acceptance does not prove inbox delivery.
+- Pause the affected channel across workers on 429, 502, 503, 504 or a transport failure before GotConn. Skip blocked channels during claim. Respect Retry-After in seconds or HTTP-date format. Otherwise double the pause from one second to 60 seconds per failed probe. Reset the counter on acceptance. Preserve the full job deadline in PostgreSQL. Redis state loss clears the shared pause and counter.
+- Exclude service rejections from the three-attempt budget. A new service rejection at or after one hour from the first recorded attempt ends the job. Check this window only when recording the result. Count 408, 500, uncertain outcomes and interrupted attempts against the budget. Without a connection, return the unsent job without an attempt. It can wait indefinitely. Retrying 502 or 504 requires the provider to retain idempotency keys.
+- Keep attempt counts, unique provider acceptances and unresolved outcomes distinguishable. Provider acceptance does not prove inbox delivery.
 
 ## Verification and delivery
 
