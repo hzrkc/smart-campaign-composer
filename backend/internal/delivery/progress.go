@@ -37,15 +37,17 @@ func (c Counts) valid() bool {
 }
 
 type Progress struct {
-	ID         string            `json:"campaign_id"`
-	ApprovedAt time.Time         `json:"approved_at"`
-	Summary    string            `json:"summary"`
-	Matched    int               `json:"matched_users"`
-	Copy       content.Templates `json:"copy"`
-	SMS        Counts            `json:"sms"`
-	Email      Counts            `json:"email"`
-	Total      Counts            `json:"total"`
-	Terminal   int               `json:"terminal"`
+	ScheduledAt *time.Time        `json:"scheduled_at,omitempty"`
+	StartsInMS  int64             `json:"starts_in_ms,omitempty"`
+	ID          string            `json:"campaign_id"`
+	ApprovedAt  time.Time         `json:"approved_at"`
+	Summary     string            `json:"summary"`
+	Matched     int               `json:"matched_users"`
+	Copy        content.Templates `json:"copy"`
+	SMS         Counts            `json:"sms"`
+	Email       Counts            `json:"email"`
+	Total       Counts            `json:"total"`
+	Terminal    int               `json:"terminal"`
 }
 
 func (p *Progress) Summarize() error {

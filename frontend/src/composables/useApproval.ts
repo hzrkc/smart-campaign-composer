@@ -8,6 +8,7 @@ interface Review {
 }
 
 interface Attempt extends Review {
+  scheduledAt?: string
   key: string
   body: string
 }
@@ -15,17 +16,20 @@ interface Attempt extends Review {
 interface Receipt {
   campaign_id: string
   approved_at: string
+  scheduled_at?: string
 }
 
 export type Approval =
   | { status: 'idle' | 'changed' | 'rejected' | 'conflict' }
-  | { status: 'review'; review: Review }
+  | { status: 'review'; review: Review; expired?: boolean }
   | { status: 'submitting' | 'uncertain'; attempt: Attempt }
   | { status: 'approved'; review: Review; receipt: Receipt }
 
-function isReceipt(value: unknown, audience: Audience): value is Receipt {
+function isReceipt(value: unknown, { audience, scheduledAt }: Attempt): value is Receipt {
   if (!value || typeof value !== 'object') return false
   const result = value as Record<string, unknown>
+  if (scheduledAt === undefined ? 'scheduled_at' in result :
+    typeof result.scheduled_at !== 'string' || Date.parse(result.scheduled_at) !== Date.parse(scheduledAt)) return false
   return typeof result.campaign_id === 'string' &&
     /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(result.campaign_id) &&
     typeof result.approved_at === 'string' && Number.isFinite(Date.parse(result.approved_at)) &&
@@ -50,12 +54,12 @@ export function useApproval() {
     if (state.value.status === 'review') state.value = { status: 'idle' }
   }
 
-  function confirm() {
+  function confirm(scheduledAt?: string) {
     if (state.value.status !== 'review') return
     const { draft, audience } = state.value.review
     void send({
-      draft, audience, key: crypto.randomUUID(),
-      body: JSON.stringify({ ...draft, audience_revision: audience.audience_revision }),
+      draft, audience, scheduledAt, key: crypto.randomUUID(),
+      body: JSON.stringify({ ...draft, audience_revision: audience.audience_revision, scheduled_at: scheduledAt }),
     })
   }
 
@@ -75,12 +79,14 @@ export function useApproval() {
       })
       const data = await response.json()
       if (!request.current()) return
-      if ((response.status === 201 || response.status === 200) && isReceipt(data, attempt.audience)) {
+      if ((response.status === 201 || response.status === 200) && isReceipt(data, attempt)) {
         state.value = { status: 'approved', review: attempt, receipt: data }
       } else if (response.status === 409 && data?.error === 'audience_changed') {
         state.value = { status: 'changed' }
       } else if (response.status === 409 && data?.error === 'idempotency_conflict') {
         state.value = { status: 'conflict' }
+      } else if (response.status === 422 && data?.error === 'invalid_schedule' && attempt.scheduledAt) {
+        state.value = { status: 'review', review: attempt, expired: true }
       } else if ([400, 413, 415, 422].includes(response.status)) {
         state.value = { status: 'rejected' }
       } else uncertain()

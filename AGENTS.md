@@ -2,7 +2,7 @@
 
 ## Scope
 
-Turn a marketer's brief into a proposed audience, SMS and email with Claude. A human reviews and approves the campaign before asynchronous mock delivery and live tracking. Use synthetic recipients only. Keep scheduling, A/B variants and per-recipient language selection out of scope until the core flow and reliability tests pass review.
+Turn a marketer's brief into a proposed audience, SMS and email with Claude. A human reviews and approves the campaign before asynchronous mock delivery and live tracking. Use synthetic recipients only. Support immediate delivery and one-time scheduling. Keep cancellation, rescheduling, recurrence, A/B variants and per-recipient language selection out of scope.
 
 Use English for code, comments, UI, repository documentation and commits. Discuss work with the owner in Turkish, using English technical terms as needed. Support Turkish briefs and natural Turkish copy, including names and diacritics.
 
@@ -33,6 +33,7 @@ The Vue UI, Go API and private mock provider run after database initialization. 
 - Show a readable segment summary, matched users, SMS reach, email reach and planned message count. A user reachable on both channels contributes two messages. Only message content is editable.
 - Streamed content is provisional. Ignore stale generations. Require complete, validated content before approval. Check semantic fidelity separately from JSON validity, including invented discounts, coupons and free shipping.
 - Validate edited and generated copy equally. Count NFC Unicode code points with Go as the authority. Enforce SMS 160 and subject 80 on templates and after single-pass `{{first_name}}` rendering for each reachable channel. Block approval on overflow. Never truncate silently.
+- For scheduled campaigns, freeze the audience at approval and use the requested UTC instant as the earliest dispatch time. Preserve the schedule on replay even after that instant passes.
 - Freeze approved content and eligible recipient-channel pairs at approval. Never add recipients later. Recheck current channel consent immediately before every attempt, including retries. On revocation, stop new sends and record `skipped_opted_out` without erasing any prior acceptance evidence.
 
 ## Delivery guarantees

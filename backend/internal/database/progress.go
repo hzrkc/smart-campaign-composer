@@ -31,7 +31,9 @@ const progressSQL = `WITH jobs AS (
         count(accepted_at) AS confirmations
     FROM jobs GROUP BY channel
 )
-SELECT c.approved_at,c.segment,c.matched_users,c.sms,c.email_subject,c.email_body,
+SELECT c.approved_at,c.scheduled_at,
+    GREATEST(0, ceil(extract(epoch FROM (c.scheduled_at - statement_timestamp())) * 1000))::bigint,
+    c.segment,c.matched_users,c.sms,c.email_subject,c.email_body,
     target.channel,target.planned,COALESCE(s.pending,0),COALESCE(s.processing,0),
     COALESCE(s.retrying,0),COALESCE(s.accepted,0),COALESCE(s.failed,0),COALESCE(s.skipped,0),
     COALESCE(s.unknown,0),COALESCE(s.attempts,0),COALESCE(s.requests,0),COALESCE(s.confirmations,0)
@@ -59,7 +61,7 @@ func (s DeliveryStore) Progress(ctx context.Context, id string) (delivery.Progre
 	for rows.Next() {
 		var channel string
 		var c delivery.Counts
-		err = rows.Scan(&p.ApprovedAt, &rule, &p.Matched, &p.Copy.SMS, &p.Copy.Subject, &p.Copy.Body,
+		err = rows.Scan(&p.ApprovedAt, &p.ScheduledAt, &p.StartsInMS, &rule, &p.Matched, &p.Copy.SMS, &p.Copy.Subject, &p.Copy.Body,
 			&channel, &c.Planned, &c.Pending, &c.Processing, &c.Retrying, &c.Accepted, &c.Failed, &c.Skipped,
 			&c.Unknown, &c.Attempts, &c.ProviderRequests, &c.ProviderAccepted)
 		if err != nil {
@@ -82,6 +84,10 @@ func (s DeliveryStore) Progress(ctx context.Context, id string) (delivery.Progre
 		return empty, delivery.ErrInconsistent
 	}
 	p.ApprovedAt = p.ApprovedAt.UTC()
+	if p.ScheduledAt != nil {
+		utc := p.ScheduledAt.UTC()
+		p.ScheduledAt = &utc
+	}
 	p.Summary = rule.Summary()
 	return p, nil
 }

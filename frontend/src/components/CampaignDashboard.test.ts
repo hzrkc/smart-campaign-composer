@@ -121,3 +121,36 @@ it('rejects invalid URLs before fetching and stops on missing campaigns', async 
   expect(progress).toHaveBeenCalledOnce()
   expect(services).toHaveBeenCalledOnce()
 })
+
+it('uses the server delay after reload, caps polls at 30 seconds and resumes active polling', async () => {
+  const { progress } = mock()
+  const pending = { ...empty, planned: 2, pending: 2 }
+  const scheduled = { ...data, sms: pending, total: pending, scheduled_at: '2030-01-01T11:00:00Z' }
+  progress.mockResolvedValueOnce(Response.json({ ...scheduled, starts_in_ms: 32500 }))
+    .mockResolvedValueOnce(Response.json({ ...scheduled, starts_in_ms: 2500 }))
+    .mockResolvedValueOnce(Response.json(scheduled))
+    .mockResolvedValueOnce(Response.json({ ...final, scheduled_at: scheduled.scheduled_at }))
+  history.replaceState(null, '', '/?campaign=' + id)
+  const view = mount(App, { global: { stubs: { ApiHealth: true, ThemeToggle: true } } })
+  await flushPromises()
+  expect(view.text()).toContain('2030-01-01 11:00:00 UTC')
+  await tick(29999)
+  expect(progress).toHaveBeenCalledOnce()
+  await tick(2500)
+  expect(progress).toHaveBeenCalledTimes(2)
+  expect(view.get('span[role="status"]').text()).toBe('Scheduled')
+  await tick(1)
+  expect(view.text()).toContain('In progress')
+  await tick(1000)
+  expect(view.text()).toContain('100%')
+})
+
+it.each([{ starts_in_ms: 5000 }, { scheduled_at: 'bad' }, { scheduled_at: '2030-01-01T11:00:00Z', starts_in_ms: -1 }])(
+  'rejects invalid schedule metadata %o', async fields => {
+    const { progress } = mock()
+    progress.mockResolvedValueOnce(Response.json({ ...data, ...fields }))
+    const view = mount(CampaignDashboard, { props: { id } })
+    await flushPromises()
+    expect(view.text()).toContain('Retrying automatically')
+  },
+)

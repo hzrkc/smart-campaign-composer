@@ -15,7 +15,7 @@ defineProps<{ services?: Services; checking: boolean; finished: boolean }>()
       </div>
     </div>
     <p class="mt-2 text-xs leading-5 text-muted">
-      {{ finished ? 'Polling stopped. Refresh for current service status.' : 'Progress updates every second. Services are checked every 5 seconds.' }}
+      {{ finished ? 'Polling stopped. Refresh for current service status.' : 'Progress updates every second during dispatch and less often while scheduled. Services are checked every 5 seconds.' }}
       Worker status reflects a heartbeat in the last 15 seconds.
     </p>
   </section>

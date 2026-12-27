@@ -17,6 +17,7 @@ import (
 var (
 	ErrRequest  = errors.New("invalid_request")
 	ErrContent  = errors.New("invalid_content")
+	ErrSchedule = errors.New("invalid_schedule")
 	ErrEmpty    = errors.New("empty_audience")
 	ErrChanged  = errors.New("audience_changed")
 	ErrConflict = errors.New("idempotency_conflict")
@@ -25,15 +26,25 @@ var (
 )
 
 type Request struct {
-	Key      string
-	Revision string
-	Rule     segment.Rule
+	ScheduledAt *time.Time
+	Key         string
+	Revision    string
+	Rule        segment.Rule
 	content.Templates
 }
 
 func (r Request) Normalize() (Request, error) {
 	if !keyFormat.MatchString(r.Key) || !revision.MatchString(r.Revision) || r.Rule.Validate() != nil {
 		return Request{}, ErrRequest
+	}
+	if r.ScheduledAt != nil {
+		at := *r.ScheduledAt
+		_, offset := at.Zone()
+		if offset != 0 || at.Year() < 1 || at.Year() > 9999 || at.Nanosecond()%1000 != 0 {
+			return Request{}, ErrRequest
+		}
+		utc := at.UTC()
+		r.ScheduledAt = &utc
 	}
 	r.Templates = r.Templates.Normalized()
 	if !content.Validate(r.Templates, nil).Valid {
@@ -42,9 +53,19 @@ func (r Request) Normalize() (Request, error) {
 	return r, nil
 }
 
+// Check the database clock only for a newly reserved campaign. A replay
+// remains valid even after the original send time has passed.
+func (r Request) ValidateSchedule(approvedAt time.Time) error {
+	if r.ScheduledAt != nil && !r.ScheduledAt.After(approvedAt) {
+		return ErrSchedule
+	}
+	return nil
+}
+
 type Receipt struct {
-	ID         string    `json:"campaign_id"`
-	ApprovedAt time.Time `json:"approved_at"`
+	ScheduledAt *time.Time `json:"scheduled_at,omitempty"`
+	ID          string     `json:"campaign_id"`
+	ApprovedAt  time.Time  `json:"approved_at"`
 	segment.Reach
 	Total  int  `json:"total_planned_messages"`
 	Replay bool `json:"-"`

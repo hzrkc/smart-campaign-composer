@@ -9,6 +9,8 @@ export type Counts = Record<typeof fields[number], number>
 export interface Progress {
   campaign_id: string
   approved_at: string
+  scheduled_at?: string
+  starts_in_ms?: number
   summary: string
   matched_users: number
   copy: Copy
@@ -42,10 +44,13 @@ function counts(value: unknown): value is Counts {
 export function isProgress(value: unknown, id: string): value is Progress {
   if (!record(value) || value.campaign_id !== id) return false
   const { sms, email, total, matched_users, copy, approved_at } = value
+  if ('scheduled_at' in value && (!nonblank(value.scheduled_at) || !Number.isFinite(Date.parse(value.scheduled_at)))) return false
+  if ('starts_in_ms' in value && (!value.scheduled_at || !count(value.starts_in_ms))) return false
   return nonblank(approved_at) && Number.isFinite(Date.parse(approved_at)) && nonblank(value.summary) &&
     record(copy) && nonblank(copy.sms) && nonblank(copy.email_subject) && nonblank(copy.email_body) &&
     counts(sms) && counts(email) && counts(total) && count(matched_users) &&
     sms.planned <= matched_users && email.planned <= matched_users &&
+    (!value.starts_in_ms || total.pending === total.planned) &&
     total.planned > 0 && value.terminal === terminal(total) &&
     fields.every(key => sms[key] + email[key] === total[key])
 }

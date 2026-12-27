@@ -76,11 +76,19 @@ Pattern matching can miss paraphrases and mistake a price, negation or product i
 
 Bind each preview to an opaque `audience_revision`. The API computes HMAC-SHA256 over the parsed rule and ordered matches, including each user ID, eligible destinations and the names used for personalization. The database holds a shared random key across API restarts. The reference time is excluded so an unchanged audience can still be approved. A change to membership, reach, a reachable address or a reachable name requires another review even when all counts agree. The revision exposes no individual record and grants no permission to send.
 
-Reserve the approval UUID under a unique constraint. Under PostgreSQL READ COMMITTED, a competing insert waits for the winning transaction and a subsequent SELECT can read its receipt. Compare the parsed rule, revision and NFC/LF templates before returning that receipt. A replay must succeed even after the audience changes. The browser retains an uncertain request in memory for explicit retry. Reloading loses that recovery path.
+Reserve the approval UUID under a unique constraint. Under PostgreSQL READ COMMITTED, a competing insert waits for the winning transaction and a subsequent SELECT can read its receipt. Compare the parsed rule, revision, NFC/LF templates and optional UTC schedule before returning that receipt. A replay must succeed even after the audience changes. The browser retains an uncertain request in memory for explicit retry. Reloading loses that recovery path.
 
 For a new approval, use the database approval timestamp for event windows. Validate and render from the same in-memory members used to check the revision. Stream rendered rows into PostgreSQL via COPY, enforce one row per campaign, user and channel, then insert one job per row. Roll back the whole operation on failure. No model, provider or Redis call runs in this transaction.
 
 Storing destinations and personalized messages costs space and creates a copy of contact data. It keeps length guarantees and retry payloads stable after profile edits. The demo uses synthetic data and materializes the audience in memory. Larger deployments need capacity and retention policies. Dispatch must still check current consent before every attempt.
+
+## One-time campaign scheduling
+
+Use the existing PostgreSQL due-job index. A nullable `campaigns.scheduled_at` records the original intent independently of retry times. Initialize each job's `available_at` to that timestamp or to `approved_at` for immediate delivery. The normal worker claim and consent checks apply. This needs no new scheduler process, Redis timer or job status.
+
+Validate the future-time rule against the database approval timestamp only after winning the idempotency key. Checking before replay could reject a retry of a committed approval after its start time. A database constraint enforces the same strict boundary. Reject precision finer than microseconds so storage cannot move dispatch earlier.
+
+The browser converts local input to UTC, rejects skipped local times and previews the chosen instant. Repeated daylight saving times use the browser's earlier occurrence. PostgreSQL computes the remaining delay for the dashboard so a skewed client clock cannot advance delivery. Scheduled time is a lower bound. Outages or a backlog can delay actual requests.
 
 ## PostgreSQL owns durable work, Redis coordinates rate limits
 
@@ -106,7 +114,7 @@ Just before dispatch, a short transaction checks the current lease and the live 
 
 Store each result against its own token. A late receipt can complete an old attempt without overwriting the newer owner's job or reversing an opt-out. A crash between authorization and recording the response leaves an uncertain attempt. After lease expiry, a worker checks consent again and can safely replay the frozen payload while the provider retains its key.
 
-Start one worker by default so approval leads directly to simulated dispatch. Use `--scale worker=0` when inspecting existing snapshots. Redis PING guards job acquisition. The channel permit controls dispatch.
+Start one worker by default to dispatch due jobs automatically. Use `--scale worker=0` when inspecting existing snapshots. Redis PING guards job acquisition. The channel permit controls dispatch.
 
 ## Retry budget and evidence
 
@@ -142,6 +150,6 @@ A single SQL statement reads the approved counts, job states and simulator evide
 
 Count terminal jobs once, including unknown outcomes. Keep worker confirmations and unique mock acceptances separate. A lost acknowledgement can leave evidence of acceptance even if consent later blocks a retry. The simulator shares PostgreSQL for this demo. A remote provider would need a separate reconciliation mechanism.
 
-Serial polling avoids overlapping queries and persistent connections. Each active tab reads one campaign roughly once a second, backing off to ten seconds on errors. Stop at completion. Costs grow with audience size and active viewers. Measure query latency and consider cached summaries or push updates before increasing scale.
+Serial polling avoids overlapping queries and persistent connections. Each active tab reads one campaign roughly once a second during dispatch. While scheduled, wait for the remaining server delay clamped to 1–30 seconds. Back off to ten seconds on errors. Stop at completion. Costs grow with audience size and active viewers. Measure query latency and consider cached summaries or push updates before increasing scale.
 
 Keep API liveness and readiness independent of dispatch. A shared, database-timed heartbeat records the most recent worker poll about every three seconds. It expires after 15 seconds and cannot identify a single stalled replica. Probe the mock process and Redis separately. The worker logs channel, outcome and HTTP status after persisting an attempt.

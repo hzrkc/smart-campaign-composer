@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"time"
 
 	"smartcampaigncomposer/internal/approval"
 	"smartcampaigncomposer/internal/segment"
 	"smartcampaigncomposer/internal/strictjson"
 )
+
+var scheduleUTC = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z$`)
 
 type ApproveCampaign func(context.Context, approval.Request) (approval.Receipt, error)
 
@@ -23,11 +26,25 @@ func approveCampaign(approve ApproveCampaign) http.HandlerFunc {
 		}
 		var request approval.Request
 		var rule json.RawMessage
+		var schedule string
 		fields := map[string]any{
-			"segment": &rule, "audience_revision": &request.Revision,
+			"scheduled_at": &schedule, "segment": &rule, "audience_revision": &request.Revision,
 			"sms": &request.SMS, "email_subject": &request.Subject, "email_body": &request.Body,
 		}
-		if len(r.Header.Values("Idempotency-Key")) != 1 || strictjson.DecodeFields(raw, fields) != nil || len(fields) != 0 {
+		if len(r.Header.Values("Idempotency-Key")) != 1 || strictjson.DecodeFields(raw, fields) != nil {
+			fail(w, http.StatusBadRequest, "invalid_request")
+			return
+		}
+		if _, omitted := fields["scheduled_at"]; !omitted {
+			at, err := time.Parse(time.RFC3339, schedule)
+			if err != nil || !scheduleUTC.MatchString(schedule) {
+				fail(w, http.StatusBadRequest, "invalid_request")
+				return
+			}
+			request.ScheduledAt = &at
+		}
+		delete(fields, "scheduled_at")
+		if len(fields) != 0 {
 			fail(w, http.StatusBadRequest, "invalid_request")
 			return
 		}
@@ -52,6 +69,8 @@ func approveCampaign(approve ApproveCampaign) http.HandlerFunc {
 		switch {
 		case errors.Is(err, approval.ErrRequest):
 			fail(w, http.StatusBadRequest, approval.ErrRequest.Error())
+		case errors.Is(err, approval.ErrSchedule):
+			fail(w, http.StatusUnprocessableEntity, approval.ErrSchedule.Error())
 		case errors.Is(err, approval.ErrContent):
 			fail(w, http.StatusUnprocessableEntity, approval.ErrContent.Error())
 		case errors.Is(err, approval.ErrEmpty):

@@ -15,7 +15,7 @@ const audience = { ...counts, summary: 'City is "İzmir"', as_of: '2026-12-26T12
 const receipt = { ...counts, campaign_id: 'bbbbbbbb-f055-46ab-8900-000000000012', approved_at: '2026-12-26T12:16:00Z' }
 
 async function setup() {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
   Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
     value(this: HTMLDialogElement) { this.open = true }, configurable: true,
   })
@@ -141,4 +141,61 @@ it.each([
   expect(view.text()).toContain(expected)
   expect(approve).toHaveBeenCalledOnce()
   expect(view.text()).not.toContain('Campaign approved')
+})
+
+it('blocks incomplete, past and expired times and allows switching back to send now', async () => {
+  const { view, review, confirm, approve, button, init } = await setup()
+  vi.setSystemTime(new Date('2030-01-02T13:00:00'))
+  await review()
+  await view.get('input[value="later"]').setValue()
+  const disabled = () => button('Confirm approval').attributes('disabled') !== undefined
+  expect(disabled()).toBe(true)
+  await view.get('#scheduled-at').setValue('2030-01-02T12:59')
+  expect(disabled()).toBe(true)
+  await view.get('#scheduled-at').setValue('2030-01-02T13:00:01')
+  expect(disabled()).toBe(false)
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(disabled()).toBe(true)
+  await confirm()
+  expect(approve).not.toHaveBeenCalled()
+  await view.get('input[value="now"]').setValue()
+  await confirm()
+  expect(JSON.parse(init(0).body as string)).not.toHaveProperty('scheduled_at')
+})
+
+it('preserves the UTC schedule on uncertain retry even past the due time', async () => {
+  const { view, review, confirm, approve, init, key, button } = await setup()
+  const local = '2030-05-11T13:04:05'
+  const scheduled_at = new Date(local).toISOString()
+  vi.setSystemTime(new Date('2030-05-11T12:00'))
+  approve.mockResolvedValueOnce(Response.json(receipt, { status: 201 }))
+    .mockResolvedValueOnce(Response.json({ ...receipt, scheduled_at: scheduled_at.replace('.000Z', 'Z') }))
+  await review()
+  await view.get('input[value="later"]').setValue()
+  await view.get('#scheduled-at').setValue(local)
+  expect(view.get('#schedule-help').text()).toContain(scheduled_at.slice(0, 19).replace('T', ' ') + ' UTC')
+  await confirm()
+  expect(JSON.parse(init(0).body as string).scheduled_at).toBe(scheduled_at)
+  vi.setSystemTime(new Date('2030-05-12T12:00'))
+  await button('Retry approval').trigger('click')
+  await flushPromises()
+  expect(key(1)).toBe(key(0))
+  expect(init(1).body).toBe(init(0).body)
+  expect(view.get('h1').text()).toBe('Campaign approved')
+})
+
+it('requires another explicit choice after the server rejects an elapsed schedule', async () => {
+  const { view, review, confirm, approve, key, button } = await setup()
+  vi.setSystemTime(new Date('2030-05-11T12:00'))
+  approve.mockResolvedValueOnce(Response.json({ error: 'invalid_schedule' }, { status: 422 }))
+  await review()
+  await view.get('input[value="later"]').setValue()
+  await view.get('#scheduled-at').setValue('2030-05-11T13:00')
+  await confirm()
+  expect(view.get('dialog').text()).toContain('Choose a new future time')
+  expect(button('Confirm approval').attributes('disabled')).toBeDefined()
+  expect(approve).toHaveBeenCalledOnce()
+  await view.get('input[value="now"]').setValue()
+  await confirm()
+  expect(key(1)).not.toBe(key(0))
 })

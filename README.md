@@ -25,7 +25,7 @@ Use synthetic briefs. With an API key, generation sends the brief and city catal
 3. Edit a message. Try `{{coupon}}` to see a placeholder error, then replace it with `{{first_name}}`. Counters update immediately. The API checks the current copy against reachable recipients after 400 ms without edits.
 4. **Refresh** repeats both reach and content checks. **Retry validation** checks the same copy again. Neither calls the model.
 5. **Regenerate** uses the original brief. If you edited a message, confirm before replacing it or choose **Keep editing**. Failed regeneration restores the previous copy and repeats both checks. **Edit brief** lets you discard manual edits before changing the audience.
-6. Choose **Approve campaign**, review all three messages and the audience, then select **Confirm approval**. The dashboard opens and adds the campaign ID to the URL. **Back to editing** closes the review without writing anything.
+6. Choose **Approve campaign**, review all three messages and the audience. Leave **Send now** selected or choose **Schedule for later**. Check the local time zone and UTC preview before selecting **Confirm approval**. The dashboard opens and adds the campaign ID to the URL. **Back to editing** closes the review without writing anything.
 
 7. Refresh the page or reopen its URL to resume tracking. Expand **Approved audience and messages** to check the original templates. Use **Create another campaign** to return to the composer.
 
@@ -47,7 +47,7 @@ Run `docker compose start redis` and recheck. Both values should return to `true
 
 ## Track a campaign
 
-Bookmark `/?campaign=<id>` to return to an approval. The dashboard reads `GET /api/campaigns/{id}/progress` one second after each successful response. A temporary failure preserves the last snapshot and slows polling. Both dashboard checks stop when all jobs finish. **Refresh** updates both on demand.
+Bookmark `/?campaign=<id>` to return to an approval. The dashboard reads `GET /api/campaigns/{id}/progress` one second after each successful response during delivery. Before the scheduled start, the dashboard shows **Scheduled** and waits between 1 and 30 seconds based on the server's remaining time. The API includes `scheduled_at` for scheduled campaigns and a positive `starts_in_ms` only while they wait. A temporary failure preserves the last snapshot and slows polling. Both dashboard checks stop when all jobs finish. **Refresh** updates both on demand.
 
 - Finished jobs include accepted, failed, opted out and unknown outcomes. A full bar means processing ended. A failed job or an uncertain outcome warrants review.
 - **Accepted** counts worker confirmations. **Unique acceptances** counts keys accepted by the simulator. A lost response followed by an opt-out can leave a skipped job with a provider acceptance. Neither number proves delivery to a device.
@@ -113,13 +113,17 @@ Invoke-RestMethod -Method Post -Uri $uri -ContentType 'application/json; charset
 
 `POST /api/campaigns/approve` takes the same JSON fields as validation plus `audience_revision` from the latest preview of the same segment. Send a fresh lowercase UUID in the `Idempotency-Key` header for each separate approval. The request limit is 65 KiB including the revision, with an 8 KiB segment limit.
 
+Omit `scheduled_at` to send immediately. For a one-time schedule, include a future UTC timestamp such as `"scheduled_at": "2030-12-30T15:00:00Z"` (RFC 3339 with uppercase Z and up to six fractional digits). The scheduled time is the earliest dispatch time. Worker availability, rate limits and retries can delay delivery. The audience and personalized messages freeze at approval. Consent is checked again before every attempt.
+
 | Result | What to do |
 | --- | --- |
-| 201 created or 200 replay | Keep the receipt with `campaign_id`, `approved_at` and the four approved counts. |
+| 201 created or 200 replay | Keep the receipt with `campaign_id`, `approved_at`, the optional `scheduled_at` and the four approved counts. |
+| 400 `invalid_request` | Check the required fields. For later delivery, convert local time to UTC and use the Z suffix. Null is invalid. |
+| 422 `invalid_schedule` | The time must be later than the database approval timestamp. Choose a new time and confirm again with a fresh key. |
 | 409 `audience_changed` | Select **Refresh audience**, check the updated preview and confirm again with a new key. Equal counts can hide a change. |
-| 409 `idempotency_conflict` | The key was used for different input. Check the original request before proceeding. |
+| 409 `idempotency_conflict` | The key was used for different input, including a changed or removed schedule. Check the original request before proceeding. |
 | 422 `empty_audience` or `invalid_content` | Check reach and correct any content issues. No jobs were created. |
-| 503, timeout or lost response | The transaction may have committed. Use **Retry approval** with the same key and body. |
+| 503, timeout or lost response | The transaction may have committed. Use **Retry approval** with the same key and body, even after the scheduled time. |
 
 The editor locks during submission and while the outcome is unknown. The browser keeps the retry key and request in memory only. Stay on the page until the outcome is known. A new key can create another campaign with identical copy.
 
@@ -254,7 +258,7 @@ The [GitHub Actions workflow](.github/workflows/ci.yml) runs two independent job
 
 Run `make test-e2e` with Docker Compose v2.24.4 or newer. The first run downloads a separate Playwright image. The regular `make test` target never builds that image. No host browser, Node installation or API key is needed.
 
-The [Chromium suite](tests/e2e/campaign.spec.js) runs the full application with Mock generation and synthetic delivery. It checks a reload during dispatch, the approved edit and final channel totals, invalid placeholders, Unicode length boundaries, city clarification and regeneration. Chromium shares the frontend's network namespace to use loopback without publishing a port.
+The [Chromium suite](tests/e2e/campaign.spec.js) runs the full application with Mock generation and synthetic delivery. It checks scheduling from Istanbul local time, reloads before and during dispatch, the approved edit and final channel totals, invalid placeholders, Unicode length boundaries, city clarification and regeneration. Chromium shares the frontend's network namespace to use loopback without publishing a port.
 
 Reserve the Compose project name `smart-campaign-composer-e2e` for this target. It stops that project before and after each run and uses temporary database storage. Run one suite at a time. A failure saves a screenshot and trace under `tests/e2e/results/`, ignored by Git. The next browser run replaces these artifacts.
 
@@ -285,4 +289,4 @@ Vite serves the Vue UI and proxies `/api` to Go. Drafts stream over SSE. Approva
 - **Local demo** — Use synthetic data only. There is no authentication. Anyone with access to the app and a campaign ID can read approved templates and aggregate progress. Drafts and edits clear on reload. Save the approved URL because there is no campaign list.
 - **Model evidence** — Verification used Mock, recorded test fixtures and a local Claude HTTP simulator. No live Claude result is claimed. A marketer must still check the targeting and offer before approval.
 - **Delivery** — An opt-out or Redis outage cannot retract an already authorized request. Pacing relies on direct communication with the local simulator. Readiness checks connectivity and acceptance does not establish inbox delivery.
-- **Scope** — Scheduling, A/B variants and per-recipient language selection are outside this submission.
+- **Scope** — Cancellation, rescheduling, recurring campaigns, A/B variants and per-recipient language selection are outside this submission.

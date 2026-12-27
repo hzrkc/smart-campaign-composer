@@ -54,6 +54,6 @@ watch(approval, state => {
       Delivery is simulated locally. If Claude is enabled, generation sends your brief to Anthropic.
     </p>
   </div>
-  <ApprovalDialog v-if="approval.status === 'review'" :review="approval.review" @cancel="cancelApproval" @confirm="approve" />
+  <ApprovalDialog v-if="approval.status === 'review'" :review="approval.review" :expired="approval.expired" @cancel="cancelApproval" @confirm="approve" />
   <RegenerateDialog v-if="confirmation" :action="confirmation" @cancel="confirmation = undefined" @confirm="confirm" />
 </template>

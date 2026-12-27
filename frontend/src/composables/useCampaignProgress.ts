@@ -3,13 +3,13 @@ import { isProgress, isServices, type Progress, type Services } from '../types/d
 import { useLatestRequest } from './useLatestRequest'
 
 // Each loop waits for the previous response. Manual refresh supersedes both loops.
-function usePoll<T>(url: string, interval: number, active: () => boolean, parse: (data: unknown) => data is T) {
+function usePoll<T>(url: string, interval: (value?: T) => number, active: () => boolean, parse: (data: unknown) => data is T) {
   const request = useLatestRequest(4000)
   const data = shallowRef<T>()
   const error = ref('')
   const loading = ref(false)
   let timer: ReturnType<typeof setTimeout> | undefined
-  let delay = interval
+  let delay = interval()
 
   function schedule() {
     loading.value = false
@@ -40,7 +40,7 @@ function usePoll<T>(url: string, interval: number, active: () => boolean, parse:
       if (!parse(value)) throw new Error()
       data.value = value
       error.value = ''
-      delay = interval
+      delay = interval(value)
       schedule()
     } catch {
       if (task.current()) failed()
@@ -56,11 +56,12 @@ function usePoll<T>(url: string, interval: number, active: () => boolean, parse:
 // A dashboard instance owns a single campaign, including on a direct page load.
 export function useCampaignProgress(id: string) {
   const valid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id)
-  const progress = usePoll<Progress>(`/api/campaigns/${id}/progress`, 1000,
+  const progress = usePoll<Progress>(`/api/campaigns/${id}/progress`,
+    value => Math.max(1000, Math.min(30000, value?.starts_in_ms ?? 0)),
     (): boolean => !finished.value, (data): data is Progress => isProgress(data, id))
   const finished = computed<boolean>(() => !!progress.data.value &&
     progress.data.value.terminal === progress.data.value.total.planned)
-  const health = usePoll<Services>('/api/delivery/health', 5000,
+  const health = usePoll<Services>('/api/delivery/health', () => 5000,
     () => !finished.value && progress.error.value !== 'missing', isServices)
 
   function refresh() {

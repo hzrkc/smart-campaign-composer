@@ -16,9 +16,13 @@ const review = computed(() => counts.value.failed || counts.value.unknown || mis
       <h2 class="text-lg font-semibold tracking-tight">Delivery progress</h2>
       <span role="status" class="rounded-full px-3 py-1 text-xs font-semibold"
         :class="stale || review ? 'bg-warning-soft text-warning' : 'bg-accent-soft text-accent'">
-        {{ stale ? 'Last snapshot' : finished ? (review ? 'Finished · Review needed' : 'Finished') : 'In progress' }}
+        {{ stale ? 'Last snapshot' : finished ? (review ? 'Finished · Review needed' : 'Finished') : progress.starts_in_ms ? 'Scheduled' : 'In progress' }}
       </span>
     </div>
+    <p v-if="progress.scheduled_at" class="mt-3 text-sm text-muted">
+      Scheduled start · <time :datetime="progress.scheduled_at" class="font-semibold text-ink">{{ new Date(progress.scheduled_at).toLocaleString('en-GB', { timeZoneName: 'short' }) }}</time>
+      <span class="block text-xs">{{ progress.scheduled_at.replace('T', ' ').replace('Z', ' UTC') }}</span>
+    </p>
     <div class="mt-4 flex items-baseline justify-between gap-2 tabular-nums">
       <p class="text-sm text-muted"><strong class="mr-1 text-3xl font-semibold tracking-tight text-ink">{{ progress.terminal }}</strong> of {{ counts.planned }} jobs finished</p>
       <span class="text-xl font-semibold text-accent">{{ percent }}%</span>

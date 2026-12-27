@@ -32,6 +32,9 @@ func (s CampaignStore) Approve(ctx context.Context, input approval.Request) (app
 		if err != nil || receipt.Replay {
 			return err
 		}
+		if err := r.ValidateSchedule(receipt.ApprovedAt); err != nil {
+			return err
+		}
 		audience, err := (AudienceStore{DB: tx}).snapshot(ctx, r.Rule, receipt.ApprovedAt)
 		if err != nil {
 			return err
@@ -67,7 +70,8 @@ func reserveCampaign(ctx context.Context, tx pgx.Tx, r approval.Request) (approv
 		var same bool
 		err = tx.QueryRow(ctx, `SELECT id::text, approved_at, matched_users, sms_reachable, email_reachable,
             audience_revision = $2 AND segment = $3::jsonb AND sms = $4 AND email_subject = $5 AND email_body = $6
-            FROM campaigns WHERE idempotency_key = $1`, args...).Scan(
+            AND scheduled_at IS NOT DISTINCT FROM $7::timestamptz
+            FROM campaigns WHERE idempotency_key = $1`, append(args, r.ScheduledAt)...).Scan(
 			&result.ID, &result.ApprovedAt, &result.Matched, &result.SMS, &result.Email, &same)
 		if err == nil && !same {
 			return approval.Receipt{}, approval.ErrConflict
@@ -75,13 +79,14 @@ func reserveCampaign(ctx context.Context, tx pgx.Tx, r approval.Request) (approv
 		result.Replay = true
 		result.Total = result.PlannedMessages()
 	}
+	result.ScheduledAt = r.ScheduledAt
 	result.ApprovedAt = result.ApprovedAt.UTC()
 	return result, err
 }
 
 func persistPlan(ctx context.Context, tx pgx.Tx, receipt approval.Receipt, r approval.Request, targets []approval.Target) error {
 	_, err := tx.Exec(ctx, `UPDATE campaigns SET matched_users = $2, sms_reachable = $3,
-        email_reachable = $4 WHERE id = $1`, receipt.ID, receipt.Matched, receipt.SMS, receipt.Email)
+        email_reachable = $4, scheduled_at = $5 WHERE id = $1`, receipt.ID, receipt.Matched, receipt.SMS, receipt.Email, receipt.ScheduledAt)
 	if err != nil {
 		return err
 	}
@@ -100,8 +105,9 @@ func persistPlan(ctx context.Context, tx pgx.Tx, receipt approval.Receipt, r app
 	if err != nil {
 		return err
 	}
-	tag, err := tx.Exec(ctx, `INSERT INTO delivery_jobs (recipient_id)
-        SELECT id FROM campaign_recipients WHERE campaign_id = $1`, receipt.ID)
+	tag, err := tx.Exec(ctx, `INSERT INTO delivery_jobs (recipient_id, available_at)
+        SELECT r.id, COALESCE(c.scheduled_at, c.approved_at)
+        FROM campaign_recipients r JOIN campaigns c ON c.id = r.campaign_id WHERE c.id = $1`, receipt.ID)
 	if err != nil {
 		return err
 	}
