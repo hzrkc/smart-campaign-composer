@@ -96,7 +96,7 @@ Run the simulator as a separate HTTP process on the Compose network. It shares t
 
 Record request arrival at the handler entrance, before parsing and locking. Persist it only for valid, committed attempts. Reserve the key on the first attempt, lock its row and compare a hash of the decoded fields in fixed order. This allows harmless JSON formatting changes. The provider stores only hashes for keys and payloads. They support equality checks and are unsuitable for protecting low-entropy personal data. Use synthetic inputs only.
 
-Commit the decision and observation together. Delay the response or terminate the HTTP connection after commit so a client can lose evidence of a successful acceptance. An accepted key retains one message ID across restarts and scenario changes. Deterministic first-attempt faults make retries reproducible. The sender owns consent checks. Backoff and pacing are separate milestones.
+Commit the decision and observation together. Delay the response or terminate the HTTP connection after commit so a client can lose evidence of a successful acceptance. An accepted key retains one message ID across restarts and scenario changes. Deterministic first-attempt faults make retries reproducible. The sender owns consent checks. PostgreSQL stores the next retry time. Shared pacing is a separate milestone.
 
 ## Worker ownership and consent
 
@@ -104,9 +104,17 @@ Each process claims one due job with `FOR UPDATE SKIP LOCKED`. This avoids waiti
 
 Just before dispatch, a short transaction checks the current lease and the live consent flag for the frozen channel. It records either an opt-out or the start of one attempt. A failed lookup blocks sending. An opt-out committed after that check cannot retract a request already authorized. No database lock spans the provider call. Disable redirects and automatic HTTP body replay so a second POST must pass through the worker again.
 
-Store each result against its own token. A late receipt can complete an old attempt without overwriting the newer owner's job or reversing an opt-out. A crash between authorization and recording the response leaves an uncertain attempt. After lease expiry, a worker checks consent again and can safely replay the frozen payload while the provider retains its key. A completed attempt with an unknown outcome awaits explicit retry policy.
+Store each result against its own token. A late receipt can complete an old attempt without overwriting the newer owner's job or reversing an opt-out. A crash between authorization and recording the response leaves an uncertain attempt. After lease expiry, a worker checks consent again and can safely replay the frozen payload while the provider retains its key.
 
 Keep the worker profile opt-in until distributed rate control is available. Redis PING currently guards job acquisition. It provides no timing guarantee.
+
+## Retry budget and evidence
+
+Use three authorizations per job, including the first and any interrupted by a crash. Counting before the POST bounds repeated crashes even in the narrow window where no bytes reached the provider. Recheck the budget and live consent when recovering an expired lease. Every replay uses the original job's unique key and frozen payload.
+
+Persist the result and next eligible time in one transaction. Use the database clock and the later of exponential backoff (one or two seconds) and a valid provider deadline, then add less than 250 ms of jitter. Empty, malformed or past Retry-After values fall back to local backoff. An overflowing all-digit delay is parked in year 9999 to avoid an immediate retry.
+
+Keep attempt evidence independent of the job state. The simulator rejects transient requests before acceptance with HTTP 429 or 500. Retry those responses, other 5xx, HTTP 408 and uncertain outcomes. A lost response may hide a committed acceptance. An uncertain history without a receipt remains unknown at exhaustion, even if the final attempt was rejected. Provider observations remain independent of worker decisions.
 
 ## Local execution and test scope
 

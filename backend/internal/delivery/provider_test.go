@@ -31,7 +31,7 @@ func TestDeliverySender(t *testing.T) {
 		{200, receipt + strings.Repeat(" ", 4096-len(receipt)), "accepted"},
 		{200, receipt + strings.Repeat(" ", 4097-len(receipt)), "unknown"},
 		{409, "", "failed"}, {422, "", "failed"}, {429, "", "retry_pending"},
-		{500, "", "retry_pending"}, {503, "", "unknown"}, {307, "", "unknown"},
+		{500, "", "retry_pending"}, {503, "", "retry_pending"}, {408, "", "retry_pending"}, {502, "", "retry_pending"}, {401, "", "failed"}, {307, "", "unknown"},
 	} {
 		var hits atomic.Int32
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

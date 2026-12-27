@@ -190,7 +190,9 @@ Repeat the counts until processing stops. Stop these workers with `docker compos
 - Each worker checks Redis availability before claiming one job. Shared pacing is pending. Do not use this profile to demonstrate a rate guarantee.
 - Workers read live channel consent immediately before dispatch. Revoked consent produces `skipped_opted_out` without a new provider call. The destination and personalized text come from approval.
 - A worker crash leaves a 15-second lease. Another worker can recover the job and reuse the same provider key. A replay and an initial acceptance both produce `accepted`.
-- Permanent rejections produce `failed`. HTTP 429 and 500 produce `retry_pending`. A timeout, lost response or malformed receipt produces `unknown`. These jobs wait for future retry handling. Crash recovery applies only to expired `processing` jobs.
+- A job has up to three authorized attempts, including the first. HTTP 408, 429, 5xx and uncertain results such as timeouts, disconnects and invalid receipts schedule another attempt if budget remains. Other 4xx responses stop retries.
+- For `retry_pending` jobs, PostgreSQL stores the earliest retry time in `available_at`. Backoff starts at one second, then two seconds. A later `Retry-After` in seconds or HTTP-date takes precedence. Each delay includes up to 250 ms of extra jitter. No worker sleeps on a job while waiting for its retry time.
+- An unresolved timeout remains `unknown` if retries run out. Definite failures end as `failed`. A valid receipt resolves a prior uncertain attempt. If consent is revoked, the job stops as `skipped_opted_out` and earlier attempt evidence remains available.
 - `delivery_attempts` records authorizations and responses. Compare them with `mock_provider_attempts` to check what reached the simulator. An interrupted attempt can remain unknown even after a later attempt resolves the job.
 
 ## Test
@@ -224,4 +226,4 @@ Offer checks are heuristics. `sms.unexpected_amount` flags an unauthorized amoun
 
 Vite serves the development UI and forwards `/api` to the Go service on the private Compose network. Readiness checks connectivity only. They do not verify campaign data or delivery behavior.
 
-Drafts and edits clear on reload. Approved campaigns persist in PostgreSQL. The UI has no campaign history yet. Automatic retry scheduling, distributed rate limits and delivery tracking are pending. See [technical decisions](DECISIONS.md).
+Drafts and edits clear on reload. Approved campaigns persist in PostgreSQL. The UI has no campaign history yet. Distributed rate limits and delivery tracking are pending. See [technical decisions](DECISIONS.md).

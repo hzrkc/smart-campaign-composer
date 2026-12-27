@@ -22,9 +22,10 @@ type Payload struct {
 }
 
 type Result struct {
-	Outcome   string
-	Status    int
-	MessageID string
+	Outcome    string
+	Status     int
+	MessageID  string
+	RetryAfter string
 }
 
 type Queue interface {

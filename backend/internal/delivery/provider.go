@@ -49,20 +49,19 @@ func NewSender(endpoint string) func(context.Context, Payload) Result {
 		unknown.Status = status
 		const limit = 4096
 		raw, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-		if err != nil || len(raw) > limit {
-			return unknown
-		}
-		switch status {
-		case http.StatusAccepted, http.StatusOK:
+		switch {
+		case status == http.StatusAccepted || status == http.StatusOK:
+			if err != nil || len(raw) > limit {
+				return unknown
+			}
 			var id string
 			if strictjson.DecodeFields(raw, map[string]any{"message_id": &id}) == nil && receiptID.MatchString(id) {
 				return Result{Outcome: "accepted", Status: status, MessageID: id}
 			}
-		case http.StatusBadRequest, http.StatusConflict, http.StatusRequestEntityTooLarge,
-			http.StatusUnsupportedMediaType, http.StatusUnprocessableEntity:
+		case status == http.StatusTooManyRequests || status == http.StatusRequestTimeout || status >= 500:
+			return Result{Outcome: "retry_pending", Status: status, RetryAfter: resp.Header.Get("Retry-After")}
+		case status >= 400:
 			return Result{Outcome: "failed", Status: status}
-		case http.StatusTooManyRequests, http.StatusInternalServerError:
-			return Result{Outcome: "retry_pending", Status: status}
 		}
 		return unknown
 	}

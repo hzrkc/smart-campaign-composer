@@ -227,14 +227,18 @@ func TestDeliveryFailureStates(t *testing.T) {
 				t.Fatalf("step: %v", err)
 			}
 			if found, err := w.Step(t.Context()); found || err != nil {
-				t.Fatal("unexpected automatic retry")
+				t.Fatal("retry claimed before its deadline")
 			}
 			var status, outcome string
 			var code *int
 			var message *string
 			err := f.db.QueryRow(t.Context(), `SELECT j.status,a.outcome,a.http_status,a.provider_message_id::text
                 FROM delivery_attempts a JOIN delivery_jobs j USING (recipient_id)`).Scan(&status, &outcome, &code, &message)
-			if err != nil || status != tc.want || outcome != tc.want || message != nil || (code == nil) != (tc.scenario == "disconnect") {
+			expectedStatus := tc.want
+			if tc.want == "unknown" {
+				expectedStatus = "retry_pending"
+			}
+			if err != nil || status != expectedStatus || outcome != tc.want || message != nil || (code == nil) != (tc.scenario == "disconnect") {
 				t.Fatalf("unexpected state: %v %s %s", err, status, outcome)
 			}
 			assertSQL(t, f.db, "SELECT count(*)=1 FROM mock_provider_attempts")
