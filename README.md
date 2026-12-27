@@ -2,6 +2,8 @@
 
 The Vue 3 composer turns a brief into a draft and previews its synthetic audience. The Go API validates targeting and personalized content. Approval stores a fixed delivery plan in PostgreSQL. One worker starts by default and sends to a private simulator. No external messages are sent.
 
+Start with [local setup](#run-locally) and [tests](#test). See [technical decisions](DECISIONS.md) for trade-offs and [AI sessions](ai-sessions/README.md) for the development record.
+
 ## Run locally
 
 Start Docker with Linux containers and Compose v2 or later. From the repository root, run
@@ -10,7 +12,7 @@ Start Docker with Linux containers and Compose v2 or later. From the repository 
 docker compose up
 ```
 
-**Existing data:** Startup processes all due jobs in the project, including older approvals. Use `docker compose up --scale worker=0` to inspect the queue without processing it.
+**Existing data** — Startup processes all due jobs in the project, including older approvals. Use `docker compose up --scale worker=0` to inspect the queue without processing it.
 
 Open [the composer](http://127.0.0.1:8080). No `.env`, API key, host Go or Node installation is required. Set `APP_PORT` if port 8080 is busy. Only the frontend binds to the host, on loopback. The database password in Compose is for local development only.
 
@@ -252,6 +254,12 @@ The [Chromium suite](tests/e2e/campaign.spec.js) runs the full application with 
 
 Reserve the Compose project name `smart-campaign-composer-e2e` for this target. It stops that project before and after each run and uses temporary database storage. Run one suite at a time. A failure saves a screenshot and trace under `tests/e2e/results/`, ignored by Git. The next browser run replaces these artifacts.
 
+### Verification record
+
+At `3cbe67d`, a clean local clone started without a root `.env` or Anthropic key. It seeded 3,000 users and 4,996 events. Both `make test` (including 117 frontend tests) and `make test-e2e` (three Chromium scenarios) passed. The application used the default Mock provider. No paid Claude call was made for this check.
+
+With workers stopped, the Turkish example queued 140 jobs. After two workers started, the simulator recorded 68 SMS and 72 email requests with 140 distinct acceptance IDs. This is a fresh-seed observation. Relative time windows change as the seed ages.
+
 ## Evaluate generated campaigns
 
 `make test` runs all 14 [synthetic cases](backend/internal/evaluation/cases.json) offline. Eight use Mock and six replay hand-written provider responses through the generation service. The cases check targeting, matching seed users, clarification, template and recipient validation, and commercial claims. To see individual results without a host Go installation, run
@@ -268,6 +276,9 @@ Offer checks are heuristics. `sms.unexpected_amount` flags an unauthorized amoun
 
 ## Architecture and limitations
 
-Vite serves the development UI and forwards `/api` to the Go service on the private Compose network. Readiness checks connectivity only. They do not verify campaign data or delivery behavior.
+Vite serves the Vue UI and proxies `/api` to Go. Drafts stream over SSE. Approval writes the campaign, personalized payloads and jobs in one PostgreSQL transaction. Workers claim jobs in PostgreSQL, acquire a shared Redis permit per channel, recheck consent and call the local HTTP simulator. The dashboard compares job states with the simulator's own request and acceptance records.
 
-Drafts and edits clear on reload. Approved campaigns persist in PostgreSQL. There is no campaign list or authentication. Anyone with local access and the campaign ID can read the approved templates and aggregate progress. The provider can still receive a request already in flight when Redis goes down. See [technical decisions](DECISIONS.md).
+- **Local demo** — Use synthetic data only. There is no authentication. Anyone with access to the app and a campaign ID can read approved templates and aggregate progress. Drafts and edits clear on reload. Save the approved URL because there is no campaign list.
+- **Model evidence** — Verification used Mock, recorded test fixtures and a local Claude HTTP simulator. No live Claude result is claimed. A marketer must still check the targeting and offer before approval.
+- **Delivery** — An opt-out or Redis outage cannot retract an already authorized request. Pacing relies on direct communication with the local simulator. Readiness checks connectivity and acceptance does not establish inbox delivery.
+- **Scope** — Scheduling, A/B variants, per-recipient language selection and a hosted CI pipeline are outside this submission. Local automated checks are described under [Test](#test).

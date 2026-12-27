@@ -84,7 +84,7 @@ Storing destinations and personalized messages costs space and creates a copy of
 
 ## PostgreSQL owns durable work, Redis coordinates rate limits
 
-PostgreSQL and Redis run in Compose. Approval creates pending jobs. Optional workers dispatch to the local simulator. Redis coordinates worker requests across campaigns.
+Compose starts PostgreSQL, Redis and one worker by default. Approval creates pending jobs that the worker dispatches to the local simulator. Redis coordinates worker requests across campaigns.
 
 - Persist approval, a fixed recipient list, message content and delivery jobs in one PostgreSQL transaction. A separate broker would require coordination to recover a crash between commit and publish. Workers claim and recover jobs in PostgreSQL.
 - Coordinate SMS and email pacing independently in Redis. This keeps frequent coordination off the durable write path. A PostgreSQL-only design would use fewer services. We have no measurement showing a database bottleneck at the case volume.
@@ -132,7 +132,9 @@ Separate process liveness from readiness. Compose checks `/api/live` so the UI c
 
 Use a single local entry point through Vite's API proxy. This avoids a separate development CORS setup. Rebuild the images to pick up source changes. Vite is a development server.
 
-Run the default suite in short-lived Compose services to avoid host SDKs and browser downloads. A separate Playwright suite is planned because component tests cannot establish actual browser streaming or navigation behavior.
+Run the default suite in short-lived Compose services to avoid host SDKs and browser downloads. It exercises the API, worker and mock provider together against a small audience with hand-checked recipients. Compare actual provider keys and payloads to detect misdelivery that matching totals could hide.
+
+Keep Chromium in the optional `make test-e2e` target. Component tests cannot establish browser streaming, native dialogs or navigation through a page reload. The first browser run exposed that plain HTTP on a Docker service hostname lacked `crypto.randomUUID()`. Use loopback inside the frontend network namespace to match local use. Block approval when the browser cannot issue a key. This preserves the retry contract without exposing a host port or substituting a weak identifier.
 
 ## Delivery progress and service status
 
