@@ -16,7 +16,7 @@ Use English for code, comments, UI, repository documentation and commits. Discus
 
 ## Target architecture
 
-The Vue UI, Go API and private mock provider run after database initialization. Redis starts independently. Approval creates pending jobs. Dispatch and tracking are planned.
+The Vue UI, Go API and private mock provider run after database initialization. Redis starts independently. Approval creates pending jobs. The optional worker profile processes them through the local mock provider. Retry scheduling, distributed pacing and tracking are planned.
 
 - Keep `/api/live` independent of external services. The UI uses `/api/health` for readiness. Check both PostgreSQL and Redis with a shared deadline and return only their availability.
 - Vue 3 and TypeScript present the draft and progress. The Go API owns validation, preview and approval. Go workers share the domain rules. A separate mock HTTP provider simulates SMS and email delivery.

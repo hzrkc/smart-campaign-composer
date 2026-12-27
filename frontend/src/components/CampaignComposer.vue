@@ -21,7 +21,7 @@ const {
       <h1 class="text-3xl font-semibold tracking-tight text-accent">Campaign approved</h1>
       <p class="mt-2 text-sm text-muted">Campaign ID <code class="wrap-anywhere">{{ approval.receipt.campaign_id }}</code></p>
       <p class="mt-1 text-sm text-muted">
-        {{ approval.review.audience.total_planned_messages }} messages queued. Sending is not connected yet.
+        {{ approval.review.audience.total_planned_messages }} messages queued for local mock delivery.
       </p>
     </div>
     <ApprovalSummary :review="approval.review" />
@@ -55,7 +55,7 @@ const {
     <ApprovalBar v-if="draft || generating" :can-approve="canApprove" :reason="lockReason" :status="approval.status"
       @review="reviewApproval" @retry="retryApproval" @refresh="refresh" />
     <p class="text-center text-xs leading-5 text-muted">
-      Approval queues messages locally. No messages will be sent. If Claude is enabled, generation sends your brief to Anthropic.
+      Delivery is simulated locally. If Claude is enabled, generation sends your brief to Anthropic.
     </p>
   </div>
   <ApprovalDialog v-if="approval.status === 'review'" :review="approval.review" @cancel="cancelApproval" @confirm="approve" />

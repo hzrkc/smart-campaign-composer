@@ -1,6 +1,6 @@
 # Smart Campaign Composer
 
-The Vue 3 composer turns a brief into a draft and previews its synthetic audience. The Go API validates targeting and personalized content. Approval stores a fixed delivery plan in PostgreSQL. No messages are sent.
+The Vue 3 composer turns a brief into a draft and previews its synthetic audience. The Go API validates targeting and personalized content. Approval stores a fixed delivery plan in PostgreSQL. Optional workers use a private simulator. No external messages are sent.
 
 ## Run locally
 
@@ -167,6 +167,32 @@ Set `MOCK_PROVIDER_SCENARIO` in the shell or root `.env`, run `docker compose up
 
 Count attempts in `mock_provider_attempts` and unique acceptances in `mock_provider_keys WHERE accepted_at IS NOT NULL`. A key can exist before acceptance. Invalid requests and rolled-back writes leave no observation. Database failures return 503. The simulator emits backoff instructions. It does not enforce a sending rate.
 
+## Run delivery workers
+
+Default startup leaves the queue available for inspection. Starting workers processes **all due jobs in the selected Compose project**, including previously approved campaigns. To try the flow with separate data in PowerShell, use a new project name and a free port.
+
+```powershell
+$env:APP_PORT = '18111'
+$env:LLM_PROVIDER = 'mock'
+docker compose -p worker-demo up -d --build --wait frontend mock-provider redis
+```
+
+Approve a campaign at [the isolated composer](http://127.0.0.1:18111). Then run the following commands from the same shell. The worker service is in an optional profile. Explicitly targeting it activates that service.
+
+```powershell
+docker compose -p worker-demo up -d --build --scale worker=2 worker
+docker compose -p worker-demo exec -T postgres psql -U composer -d composer -c "SELECT status, count(*) FROM delivery_jobs GROUP BY status"
+docker compose -p worker-demo exec -T postgres psql -U composer -d composer -c "SELECT outcome, count(*) FROM mock_provider_attempts GROUP BY outcome"
+```
+
+Repeat the counts until processing stops. Stop these workers with `docker compose -p worker-demo stop worker`. Use `docker compose -p worker-demo --profile worker down` to stop the demo services. The project volume survives. Open a fresh shell to return to your usual port and model settings.
+
+- Each worker checks Redis availability before claiming one job. Shared pacing is pending. Do not use this profile to demonstrate a rate guarantee.
+- Workers read live channel consent immediately before dispatch. Revoked consent produces `skipped_opted_out` without a new provider call. The destination and personalized text come from approval.
+- A worker crash leaves a 15-second lease. Another worker can recover the job and reuse the same provider key. A replay and an initial acceptance both produce `accepted`.
+- Permanent rejections produce `failed`. HTTP 429 and 500 produce `retry_pending`. A timeout, lost response or malformed receipt produces `unknown`. These jobs wait for future retry handling. Crash recovery applies only to expired `processing` jobs.
+- `delivery_attempts` records authorizations and responses. Compare them with `mock_provider_attempts` to check what reached the simulator. An interrupted attempt can remain unknown even after a later attempt resolves the job.
+
 ## Test
 
 With Make installed, run `make test`. The backend runs `go vet ./...` before the Go tests. Tests use dedicated PostgreSQL and Redis containers with temporary storage and a fresh schema per database setup test. The suite also runs Vue tests, TypeScript checks and the Vite build. Compose mounts [the shared Unicode cases](tests/fixtures/unicode.json) read-only in both test containers. No running application or browser image is required.
@@ -198,4 +224,4 @@ Offer checks are heuristics. `sms.unexpected_amount` flags an unauthorized amoun
 
 Vite serves the development UI and forwards `/api` to the Go service on the private Compose network. Readiness checks connectivity only. They do not verify campaign data or delivery behavior.
 
-Drafts and edits clear on reload. Approved campaigns persist in PostgreSQL. The UI has no campaign history yet. Workers, consent rechecks at dispatch and tracking are pending. The mock provider is available for direct tests. See [technical decisions](DECISIONS.md).
+Drafts and edits clear on reload. Approved campaigns persist in PostgreSQL. The UI has no campaign history yet. Automatic retry scheduling, distributed rate limits and delivery tracking are pending. See [technical decisions](DECISIONS.md).

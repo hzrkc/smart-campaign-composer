@@ -25,6 +25,7 @@ const city = `{"city":"Ankara"}`
 
 type approvalFixture struct {
 	db     *pgx.Conn
+	pool   *pgxpool.Pool
 	router http.Handler
 }
 
@@ -47,7 +48,7 @@ func setupApproval(t *testing.T) approvalFixture {
 	}
 	t.Cleanup(pool.Close)
 	store := AudienceStore{DB: pool}
-	f := approvalFixture{db, httpapi.NewRouter(health.Checker{}, store.Count, store.Recipients, nil, (CampaignStore{DB: pool}).Approve)}
+	f := approvalFixture{db, pool, httpapi.NewRouter(health.Checker{}, store.Count, store.Recipients, nil, (CampaignStore{DB: pool}).Approve)}
 	f.exec(t, `INSERT INTO users VALUES
         (1, 'Çağrı', 'Ankara', 'phone-1', 'one@example.test', true, true),
         (2, 'İpek', 'Ankara', 'phone-2', NULL, true, true),

@@ -4,7 +4,7 @@
 
 The team prefers Vue 3. TypeScript makes component inputs and API states explicit. A composable owns the health request and cancellation so that rendering stays separate from network behavior.
 
-Go with chi keeps HTTP routing small and lets future workers share business rules with the API. PHP with Laravel offers more queue machinery out of the box. With Go we take responsibility for scheduling, shutdown and recovery tests.
+Go with chi keeps HTTP routing small and lets workers share business rules with the API. PHP with Laravel offers more queue machinery out of the box. With Go we take responsibility for scheduling, shutdown and recovery tests.
 
 ## Database initialization and sample history
 
@@ -84,9 +84,9 @@ Storing destinations and personalized messages costs space and creates a copy of
 
 ## PostgreSQL owns durable work, Redis coordinates rate limits
 
-PostgreSQL and Redis run in Compose. Approval creates pending jobs. Dispatch and rate limiting are planned and have not been load-tested.
+PostgreSQL and Redis run in Compose. Approval creates pending jobs. Optional workers dispatch to the local simulator. Shared pacing is pending.
 
-- Persist approval, a fixed recipient list, message content and delivery jobs in one PostgreSQL transaction. A separate broker would require coordination to recover a crash between commit and publish. Database-backed jobs still need safe concurrent claims and recovery of abandoned work.
+- Persist approval, a fixed recipient list, message content and delivery jobs in one PostgreSQL transaction. A separate broker would require coordination to recover a crash between commit and publish. Workers claim and recover jobs in PostgreSQL.
 - Coordinate SMS and email pacing independently in Redis. This keeps frequent coordination off the durable write path. A PostgreSQL-only design would use fewer services. We have no measurement showing a database bottleneck at the case volume.
 - A Redis outage must pause dispatch. Verify restart behavior and actual provider request timing across workers and retries before claiming a rate guarantee. A reservation alone cannot prove when a paused worker will send.
 
@@ -96,7 +96,17 @@ Run the simulator as a separate HTTP process on the Compose network. It shares t
 
 Record request arrival at the handler entrance, before parsing and locking. Persist it only for valid, committed attempts. Reserve the key on the first attempt, lock its row and compare a hash of the decoded fields in fixed order. This allows harmless JSON formatting changes. The provider stores only hashes for keys and payloads. They support equality checks and are unsuitable for protecting low-entropy personal data. Use synthetic inputs only.
 
-Commit the decision and observation together. Delay the response or terminate the HTTP connection after commit so a client can lose evidence of a successful acceptance. An accepted key retains one message ID across restarts and scenario changes. Deterministic first-attempt faults make retries reproducible. The sender will need to handle backoff, consent and pacing separately.
+Commit the decision and observation together. Delay the response or terminate the HTTP connection after commit so a client can lose evidence of a successful acceptance. An accepted key retains one message ID across restarts and scenario changes. Deterministic first-attempt faults make retries reproducible. The sender owns consent checks. Backoff and pacing are separate milestones.
+
+## Worker ownership and consent
+
+Each process claims one due job with `FOR UPDATE SKIP LOCKED`. This avoids waiting behind a busy worker or reserving a batch while consent changes. A partial index orders pending jobs by availability and processing jobs by lease expiry. The database clock sets a 15-second lease. A new claim rotates its token but keeps the job's unique provider key. An eight-second work deadline, a three-second HTTP timeout and a separate two-second completion budget leave room for recovery without heartbeats.
+
+Just before dispatch, a short transaction checks the current lease and the live consent flag for the frozen channel. It records either an opt-out or the start of one attempt. A failed lookup blocks sending. An opt-out committed after that check cannot retract a request already authorized. No database lock spans the provider call. Disable redirects and automatic HTTP body replay so a second POST must pass through the worker again.
+
+Store each result against its own token. A late receipt can complete an old attempt without overwriting the newer owner's job or reversing an opt-out. A crash between authorization and recording the response leaves an uncertain attempt. After lease expiry, a worker checks consent again and can safely replay the frozen payload while the provider retains its key. A completed attempt with an unknown outcome awaits explicit retry policy.
+
+Keep the worker profile opt-in until distributed rate control is available. Redis PING currently guards job acquisition. It provides no timing guarantee.
 
 ## Local execution and test scope
 

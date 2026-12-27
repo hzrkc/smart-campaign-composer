@@ -15,7 +15,7 @@ onMounted(() => dialog.value?.showModal())
     <h2 id="review-title" class="text-xl font-semibold">Review campaign</h2>
     <ApprovalSummary :review="review" />
     <p class="mt-4 text-sm leading-6 text-muted">
-      Check the offer and targeting. Approval freezes the audience and personalized messages and queues delivery jobs. Sending is not connected yet.
+      Check the offer and targeting. Approval freezes the audience and personalized messages and queues them for local mock delivery.
     </p>
     <div class="mt-5 flex flex-wrap justify-end gap-3 text-sm font-semibold">
       <button autofocus type="button" class="rounded-xl border border-line px-4 py-3 hover:bg-inset" @click="$emit('cancel')">Back to editing</button>
