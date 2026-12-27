@@ -55,7 +55,10 @@ func Code(err error) Failure {
 	}
 	var failure Failure
 	if errors.As(err, &failure) {
-		return failure
+		switch failure {
+		case InvalidBrief, Clarify, UnknownCity, InvalidOutput, InvalidContent, Unavailable, ProviderError, Unauthorized, RateLimited, Interrupted, TimedOut:
+			return failure
+		}
 	}
 	return ProviderError
 }

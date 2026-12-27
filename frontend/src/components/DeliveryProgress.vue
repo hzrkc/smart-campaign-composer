@@ -40,7 +40,7 @@ const review = computed(() => counts.value.failed || counts.value.unknown || mis
       </span>
     </div>
     <div v-if="counts.unknown || mismatch" role="alert" class="mt-4 space-y-1 rounded-xl bg-warning-soft p-3 text-sm text-warning">
-      <p v-if="counts.unknown">Some jobs ended without a confirmed outcome. Check the mock provider records before resending.</p>
+      <p v-if="counts.unknown">Some jobs ended without a confirmed outcome. Check the mock provider records to verify acceptance.</p>
       <p v-if="mismatch">Provider acceptances differ from worker confirmations. An acceptance can precede a lost response or a later opt-out.</p>
     </div>
   </section>

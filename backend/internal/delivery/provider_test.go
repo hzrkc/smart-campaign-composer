@@ -137,3 +137,21 @@ func TestDeliveryTimeoutIsUnknown(t *testing.T) {
 		t.Fatalf("unexpected timeout result %+v", got)
 	}
 }
+
+func TestThrottleDoesNotWaitForErrorBody(t *testing.T) {
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "5")
+		w.WriteHeader(http.StatusTooManyRequests)
+		w.(http.Flusher).Flush()
+		<-release
+	}))
+	defer server.Close()
+	defer close(release)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	result := NewSender(server.URL)(ctx, testPayload())
+	if ctx.Err() != nil || result.Status != 429 || result.RetryAfter != "5" {
+		t.Fatal("throttling headers were blocked by the response body")
+	}
+}

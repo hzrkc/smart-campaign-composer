@@ -12,6 +12,10 @@ that a passing happy-path test could hide.
   `make test` and shares the results, gaps and a short manual check.
 - **Independent Reviewer** derives expected behavior from the requirements,
   inspects the diff and tries a counterexample. The owner can do this review.
+  The author's self-review cannot replace an independent release audit.
+  Before a major release, a separate reviewer starts with fresh context and
+  injects faults from outside the application to test failure scenarios
+  beyond the assumptions in the author's mocks.
 
 ## 1. Boundaries and security
 

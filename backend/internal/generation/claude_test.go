@@ -182,3 +182,56 @@ func TestClaudeTimeout(t *testing.T) {
 		}
 	}
 }
+
+func TestClaudeLeadingThinkingBlocks(t *testing.T) {
+	header, textStart, _ := strings.Cut(start, "event: content_block_start")
+	textStart = "event: content_block_start" + textStart
+	at := func(frames, index string) string {
+		return strings.ReplaceAll(frames, `"index":0`, `"index":`+index)
+	}
+	frame := func(data string) string { return "data: " + data + "\n\n" }
+	open := frame(`{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}`)
+	thinking := open + frame(`{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"private"}}`) +
+		frame(`{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"opaque"}}`)
+	stop := frame(`{"type":"content_block_stop","index":0}`)
+	redacted := frame(`{"type":"content_block_start","index":0,"content_block":{"type":"redacted_thinking","data":"opaque"}}`) + stop
+	text := textStart + delta(valid) + finish
+	for _, tc := range []struct {
+		name, blocks string
+		ok           bool
+	}{
+		{"thinking", thinking + stop + at(text, "1"), true},
+		{"redacted", redacted + at(text, "1"), true},
+		{"both", thinking + stop + at(redacted, "1") + at(text, "2"), true},
+		{"missing text", thinking + finish, false},
+		{"unfinished", thinking + at(text, "1"), false},
+		{"skipped index", redacted + at(text, "2"), false},
+		{"text in thinking", open + delta("private") + stop + at(text, "1"), false},
+		{"other block", strings.Replace(redacted, "redacted_thinking", "tool_use", 1) + at(text, "1"), false},
+		{"second text", textStart + delta(valid) + stop + at(text, "1"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := localClaude(t, func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				io.WriteString(w, header+tc.blocks)
+			})
+			var chunks []string
+			d, err := testService(c).Generate(t.Context(), sample, func(part string) error {
+				chunks = append(chunks, part)
+				return nil
+			})
+			for _, part := range chunks {
+				if part != valid {
+					t.Fatal("unexpected content exposed to downstream")
+				}
+			}
+			if tc.ok {
+				if err != nil || len(chunks) != 1 || d.SMS == "" {
+					t.Fatalf("expected one draft: %v", err)
+				}
+			} else if err != Interrupted || d.SMS != "" {
+				t.Fatalf("accepted invalid frames: %v", err)
+			}
+		})
+	}
+}

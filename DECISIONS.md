@@ -40,7 +40,7 @@ Choose a provider once at startup. An explicit override takes priority over key 
 
 Both providers stream text through the same Go service. The [Claude adapter](backend/internal/generation/claude.go) calls the Messages API with a fixed system prompt, a separate JSON user message containing only the brief and distinct cities, and a [closed schema](backend/internal/generation/schema.json) in [output_config.format](https://platform.claude.com/docs/en/build-with-claude/structured-outputs/raw-json-schema). No recipient names, addresses, database access, tools or approval operations are available to the model. Treat the brief and model output as untrusted. A schema cannot establish that targeting or offers match the brief. That requires separate semantic evaluations and human review.
 
-Use one text block in the [Claude stream](https://platform.claude.com/docs/en/build-with-claude/streaming). Require normal termination (`end_turn` followed by `message_stop`) before parsing the assembled output. A refusal, truncated response or provider error cannot complete the draft. Propagate cancellation upstream. Limit generation to 60 seconds, individual database lookups to three seconds and assembled model text to 64 KiB. The city query finishes before the provider call. The recipient query runs after template validation.
+Skip leading `thinking` and `redacted_thinking` blocks without forwarding their data or signatures. Enforce consecutive block indices and require exactly one text block in the [Claude stream](https://platform.claude.com/docs/en/build-with-claude/streaming). Require normal termination (`end_turn` followed by `message_stop`) before parsing the assembled output. A refusal, truncated response or provider error cannot complete the draft. Propagate cancellation upstream. Limit generation to 60 seconds, individual database lookups to three seconds and assembled model text to 64 KiB. The city query finishes before the provider call. The recipient query runs after template validation.
 
 Require either a status-only clarification or a complete draft. Reject duplicate, unknown and missing fields. Reuse the segment parser and validate templates and personalized copy on reachable channels. Resolve generated city names against the original PostgreSQL values using trimmed NFC, Turkish lowercase and explicit Turkish-to-ASCII aliases. Unknown names and collisions require clarification, even on an exact spelling. Never use fuzzy matches or drop a city filter. Direct preview and content validation retain exact city matching.
 
@@ -70,11 +70,13 @@ Each fixture lists permitted commercial terms. Require each listed term at least
 
 Generic wording such as “fırsat”, “avantaj” or “offer” triggers review only when the brief permits no offer. It cannot satisfy a required percentage, amount, code or shipping promise. Extra benefits such as gifts, cashback or bonuses always trigger review, even alongside an authorized discount.
 
-Pattern matching can miss paraphrases and mistake a price, negation or product identifier for an offer. These checks help detect regressions in the fixture set. They do not establish semantic correctness for arbitrary briefs or act as a production approval gate.
+Interpret Turkish grouped TL amounts such as `1.000 TL` as 1000. Half-price wording must match a 50% permission. Flag multi-buy promises and common deadlines separately because no fixture authorizes them. Pattern matching can miss paraphrases and mistake a price, negation or product identifier for an offer. These checks help detect regressions in the fixture set. They do not establish semantic correctness for arbitrary briefs or act as a production approval gate.
 
 ## Approval and replay
 
 Bind each preview to an opaque `audience_revision`. The API computes HMAC-SHA256 over the parsed rule and ordered matches, including each user ID, eligible destinations and the names used for personalization. The database holds a shared random key across API restarts. The reference time is excluded so an unchanged audience can still be approved. A change to membership, reach, a reachable address or a reachable name requires another review even when all counts agree. The revision exposes no individual record and grants no permission to send.
+
+A moving segment can repeatedly return `409 audience_changed` as events enter or leave the window between preview and approval. The operator must refresh and review again. We accept that friction to keep approval tied to the exact reviewed audience. Even a same-size swap can change who receives a message.
 
 Reserve the approval UUID under a unique constraint. Under PostgreSQL READ COMMITTED, a competing insert waits for the winning transaction and a subsequent SELECT can read its receipt. Compare the parsed rule, revision, NFC/LF templates and optional UTC schedule before returning that receipt. A replay must succeed even after the audience changes. The browser retains an uncertain request in memory for explicit retry. Reloading loses that recovery path.
 
@@ -114,7 +116,7 @@ Just before dispatch, a short transaction checks the current lease and the live 
 
 Store each result against its own token. A late receipt can complete an old attempt without overwriting the newer owner's job or reversing an opt-out. A crash between authorization and recording the response leaves an uncertain attempt. After lease expiry, a worker checks consent again and can safely replay the frozen payload while the provider retains its key.
 
-Start one worker by default to dispatch due jobs automatically. Use `--scale worker=0` when inspecting existing snapshots. Redis PING guards job acquisition. The channel permit controls dispatch.
+Start one worker by default to dispatch due jobs automatically. Use `--scale worker=0` when inspecting existing snapshots. Before claiming, read permit and cooldown keys for both channels in one Redis MGET. Pass the eligible channels to the claim query. This lets a single worker reach due email jobs behind blocked SMS jobs and vice versa. A Redis read failure stops claims.
 
 ## Retry budget and evidence
 
@@ -124,9 +126,13 @@ Persist the result and next eligible time in one transaction. Use the database c
 
 Keep attempt evidence independent of the job state. The simulator rejects transient requests before acceptance with HTTP 429 or 500. Retry those responses, other 5xx, HTTP 408 and uncertain outcomes. A lost response may hide a committed acceptance. An uncertain history without a receipt remains unknown at exhaustion, even if the final attempt was rejected. Provider observations remain independent of worker decisions.
 
+A sustained 503 outage can exhaust all three attempts before the provider recovers. Three explicit rejections leave the job failed. Prior ambiguous outcomes can leave it unknown. Recovery alone does not restart terminal jobs. Operator requeue is out of scope.
+
 ## Global channel pacing
 
-Each worker competes for a single Redis key per channel using SET NX and a ten-second expiry. The lease token identifies the owner. The winner waits a full 10 ms outside any database transaction, even on a cold start. Workers cannot save credits or reserve future slots. Ownership is checked before consent and again before sending.
+On a 429, share a positive Retry-After delay across workers for the affected channel. Accept seconds or an HTTP-date. Cap the Redis pause at 60 seconds to bound the impact of a bad header. A Lua script extends the remaining TTL only when the new delay is longer. PostgreSQL retains the individual job's full deadline even if the Redis write fails. A Redis reset can lose the shared pause. Other requests may already be in flight when the first 429 arrives.
+
+The availability read can go stale. A Lua script checks for cooldown and takes a permit atomically using SET NX and a ten-second expiry. A worker that loses the race releases its unsent claim and polls again. The lease token identifies the owner. The winner waits a full 10 ms outside any database transaction, even on a cold start. Workers cannot save credits or reserve future slots. Check ownership and cooldown before consent and again before sending.
 
 If coordination fails before the POST, release the current lease and remove only its unsent authorization in one statement. A job with an earlier attempt returns to `retry_pending`. A first attempt returns to `pending`. The retry deadline stays unchanged. A failed cleanup falls back to lease recovery.
 
@@ -152,4 +158,4 @@ Count terminal jobs once, including unknown outcomes. Keep worker confirmations 
 
 Serial polling avoids overlapping queries and persistent connections. Each active tab reads one campaign roughly once a second during dispatch. While scheduled, wait for the remaining server delay clamped to 1–30 seconds. Back off to ten seconds on errors. Stop at completion. Costs grow with audience size and active viewers. Measure query latency and consider cached summaries or push updates before increasing scale.
 
-Keep API liveness and readiness independent of dispatch. A shared, database-timed heartbeat records the most recent worker poll about every three seconds. It expires after 15 seconds and cannot identify a single stalled replica. Probe the mock process and Redis separately. The worker logs channel, outcome and HTTP status after persisting an attempt.
+Keep API liveness and readiness independent of dispatch. A shared, database-timed heartbeat records the most recent worker poll about every three seconds. It expires after 15 seconds and cannot identify a single stalled replica. Probe the mock process and Redis separately. The worker logs channel, outcome and HTTP status after persisting an attempt. HTTP and worker error logs use fixed reasons and service flags. Omit request bodies, raw errors, credentials and recipient details.

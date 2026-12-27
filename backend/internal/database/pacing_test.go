@@ -106,7 +106,7 @@ func TestPacingLossBeforePOST(t *testing.T) {
 
 	// A real 500 changes the job's history. Lose Redis both before and
 	// after authorization without consuming another attempt or hiding the retry.
-	w.Acquire = p.Acquire
+	w.Available, w.Acquire = p.Available, p.Acquire
 	runOne(t, w)
 	retryNow(t, f)
 	w.Acquire = losePermit
@@ -121,7 +121,7 @@ func TestPacingLossBeforePOST(t *testing.T) {
 		assertSQL(t, f.db, "SELECT count(*)=1 FROM delivery_attempts")
 		assertSQL(t, f.db, "SELECT count(*)=1 FROM mock_provider_attempts")
 	}
-	w.Acquire = p.Acquire
+	w.Available, w.Acquire = p.Available, p.Acquire
 	runOne(t, w)
 	if err := q.ReturnUnsent(t.Context(), held); !errors.Is(err, delivery.ErrLeaseLost) {
 		t.Fatal("stale worker requeued accepted job")
@@ -162,7 +162,7 @@ func TestPacingAtProvider(t *testing.T) {
 	for range 6 {
 		w := workerFor(DeliveryStore{DB: f.pool}, server)
 		p := testPacer(t)
-		w.Acquire = p.Acquire
+		w.Available, w.Acquire = p.Available, p.Acquire
 		wg.Go(func() {
 			for ctx.Err() == nil {
 				found, err := w.Step(ctx)

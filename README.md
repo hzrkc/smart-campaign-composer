@@ -212,6 +212,7 @@ Repeat the counts until processing stops. Stop these workers with `docker compos
 - All workers share one Redis permit per channel across campaigns, including retries. The next owner waits at least 10 ms before attempting a send. Redis errors pause dispatch. Throughput can be lower than 100 attempts per second per channel. Idle periods grant no extra capacity.
 - Workers read live channel consent immediately before dispatch. Revoked consent produces `skipped_opted_out` without a new provider call. The destination and personalized text come from approval.
 - A worker crash leaves a 15-second lease. Another worker can recover the job and reuse the same provider key. A replay and an initial acceptance both produce `accepted`.
+- Workers skip channels with a busy permit or a shared cooldown when claiming due jobs. A 429 with a valid future `Retry-After` pauses new attempts on that channel across workers for up to 60 seconds. The other channel stays eligible. Already dispatched requests can still complete. The affected job keeps its full retry deadline in PostgreSQL.
 - A job has up to three authorized attempts, including the first. HTTP 408, 429, 5xx and uncertain results such as timeouts, disconnects and invalid receipts schedule another attempt if budget remains. Other 4xx responses stop retries.
 - For `retry_pending` jobs, PostgreSQL stores the earliest retry time in `available_at`. Backoff starts at one second, then two seconds. A later `Retry-After` in seconds or HTTP-date takes precedence. Each delay includes up to 250 ms of extra jitter. No worker sleeps on a job while waiting for its retry time.
 - An unresolved timeout remains `unknown` if retries run out. Definite failures end as `failed`. A valid receipt resolves a prior uncertain attempt. If consent is revoked, the job stops as `skipped_opted_out` and earlier attempt evidence remains available.
@@ -264,13 +265,13 @@ Reserve the Compose project name `smart-campaign-composer-e2e` for this target. 
 
 ### Verification record
 
-At `3cbe67d`, a clean local clone started without a root `.env` or Anthropic key. It seeded 3,000 users and 4,996 events. Both `make test` (including 117 frontend tests) and `make test-e2e` (three Chromium scenarios) passed. The application used the default Mock provider. No paid Claude call was made for this check.
+Local Docker verification passed `make test` (Go vet, backend tests with PostgreSQL and Redis, 125 frontend tests, type checking and build), Go `-race` and `make test-e2e` (4 Chromium scenarios). The scheduling scenario converts Istanbul local time to UTC, reloads while scheduled and follows automatic dispatch to completion. Tests use Mock and local HTTP fixtures. No paid Claude call was made.
 
-With workers stopped, the Turkish example queued 140 jobs. After two workers started, the simulator recorded 68 SMS and 72 email requests with 140 distinct acceptance IDs. This is a fresh-seed observation. Relative time windows change as the seed ages.
+The earlier clean-clone check at `3cbe67d` started without a root `.env` or Anthropic key and seeded 3,000 users and 4,996 events. With workers stopped, the Turkish example queued 140 jobs. After two workers started, the simulator recorded 68 SMS and 72 email requests with 140 distinct acceptance IDs. This is a fresh-seed observation. Relative time windows change as the seed ages.
 
 ## Evaluate generated campaigns
 
-`make test` runs all 14 [synthetic cases](backend/internal/evaluation/cases.json) offline. Eight use Mock and six replay hand-written provider responses through the generation service. The cases check targeting, matching seed users, clarification, template and recipient validation, and commercial claims. To see individual results without a host Go installation, run
+`make test` runs all 14 [synthetic cases](backend/internal/evaluation/cases.json) offline. Eight use Mock and six replay hand-written provider responses through the generation service. The cases check targeting, matching seed users, clarification, template and recipient validation, and commercial claims. Offer checks cover Turkish thousands separators, half-price wording, multi-buy offers and common invented deadlines. They run only in evaluations. To see individual results without a host Go installation, run
 
 ```sh
 docker compose run --rm --build backend-test go test -count=1 -v ./internal/database -run TestCampaignEvaluations

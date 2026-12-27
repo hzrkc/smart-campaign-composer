@@ -54,6 +54,10 @@ func NewSender(endpoint string) func(context.Context, Payload) Result {
 		if status > 599 {
 			return unknown
 		}
+		// Publish throttling promptly even if the error body stalls.
+		if status == http.StatusTooManyRequests {
+			return Result{Outcome: "retry_pending", Status: status, RetryAfter: resp.Header.Get("Retry-After")}
+		}
 		unknown.Status = status
 		const limit = 4096
 		raw, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
@@ -66,7 +70,7 @@ func NewSender(endpoint string) func(context.Context, Payload) Result {
 			if strictjson.DecodeFields(raw, map[string]any{"message_id": &id}) == nil && uuidFormat.MatchString(id) {
 				return Result{Outcome: "accepted", Status: status, MessageID: id}
 			}
-		case status == http.StatusTooManyRequests || status == http.StatusRequestTimeout || status >= 500:
+		case status == http.StatusRequestTimeout || status >= 500:
 			return Result{Outcome: "retry_pending", Status: status, RetryAfter: resp.Header.Get("Retry-After")}
 		case status >= 400:
 			return Result{Outcome: "failed", Status: status}

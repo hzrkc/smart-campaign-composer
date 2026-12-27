@@ -134,7 +134,7 @@ func campaignStack(t *testing.T, scenario string) (approvalFixture, campaignAPI,
 	t.Cleanup(api.server.Close)
 	w := workerFor(q, providerServer(t, f.pool, scenario))
 	w.Acquire = pacer.Acquire
-	w.Ready = ping
+	w.Available = pacer.Available
 	return f, api, w
 }
 

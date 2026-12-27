@@ -4,6 +4,7 @@ package delivery
 import (
 	"context"
 	"errors"
+	"net/http"
 	"time"
 
 	"smartcampaigncomposer/internal/mockprovider"
@@ -31,33 +32,34 @@ type Result struct {
 }
 
 type Queue interface {
-	Claim(context.Context) (Lease, bool, error)
+	Claim(context.Context, Channels) (Lease, bool, error)
 	Authorize(context.Context, Lease) (Payload, bool, error)
 	ReturnUnsent(context.Context, Lease) error
 	Finish(context.Context, Lease, Result) error
 }
 
 type Worker struct {
-	Queue   Queue
-	Observe func(string, Result)
-	Ready   func(context.Context) error
-	Acquire func(context.Context, Lease) (Permit, error)
-	Send    func(context.Context, Payload) Result
+	Queue     Queue
+	Observe   func(string, Result)
+	Available func(context.Context) (Channels, error)
+	Acquire   func(context.Context, Lease) (Permit, error)
+	Send      func(context.Context, Payload) Result
 }
 
 // Step reports whether a job was claimed. A failure before finalization leaves
 // the lease recoverable. Never hold a database transaction across Send.
 func (w Worker) Step(ctx context.Context) (bool, error) {
-	if w.Queue == nil || w.Ready == nil || w.Acquire == nil || w.Send == nil {
+	if w.Queue == nil || w.Available == nil || w.Acquire == nil || w.Send == nil {
 		return false, errors.New("missing worker dependency")
 	}
 	// Keep the entire claim-to-send budget well inside the 15-second lease.
 	work, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	if err := w.Ready(work); err != nil {
+	channels, err := w.Available(work)
+	if err != nil || (!channels.SMS && !channels.Email) {
 		return false, err
 	}
-	lease, found, err := w.Queue.Claim(work)
+	lease, found, err := w.Queue.Claim(work, channels)
 	if err != nil || !found {
 		return false, err
 	}
@@ -66,7 +68,7 @@ func (w Worker) Step(ctx context.Context) (bool, error) {
 	if err != nil {
 		return true, w.unsent(ctx, lease, err)
 	}
-	if permit.Release == nil || permit.Check == nil {
+	if permit.Release == nil || permit.Check == nil || permit.Cooldown == nil {
 		return true, w.unsent(ctx, lease, errors.New("invalid channel permit"))
 	}
 	defer permit.Release()
@@ -89,6 +91,14 @@ func (w Worker) Step(ctx context.Context) (bool, error) {
 	}
 	payload.onArrival = permit.Release
 	result := w.Send(work, payload)
+	var pauseErr error
+	if result.Status == http.StatusTooManyRequests {
+		// A Redis failure must not discard the provider's response or its
+		// full Retry-After floor in PostgreSQL.
+		pause, stop := context.WithTimeout(context.WithoutCancel(ctx), 500*time.Millisecond)
+		pauseErr = permit.Cooldown(pause, result.RetryAfter)
+		stop()
+	}
 	permit.Release()
 	// Persist evidence even when SIGTERM cancelled an in-flight request.
 	finish, stop := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
@@ -97,13 +107,17 @@ func (w Worker) Step(ctx context.Context) (bool, error) {
 	if err == nil && w.Observe != nil {
 		w.Observe(lease.Channel, result)
 	}
-	return true, err
+	return true, errors.Join(err, pauseErr)
 }
 
 // Only safe before Send. A coordination outage must not spend the retry budget.
 func (w Worker) unsent(ctx context.Context, lease Lease, cause error) error {
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	defer cancel()
+	if errors.Is(cause, errChannelBusy) {
+		// Normal contention. Poll again immediately for the other channel.
+		return w.Queue.ReturnUnsent(cleanup, lease)
+	}
 	return errors.Join(cause, w.Queue.ReturnUnsent(cleanup, lease))
 }
 

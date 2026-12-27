@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -22,6 +23,7 @@ func NewRouter(checker health.Checker, count CountAudience, recipients LoadRecip
 	router.Get("/api/health", func(w http.ResponseWriter, r *http.Request) {
 		checks := checker.Check(r.Context())
 		if !checks.Postgres || !checks.Redis {
+			slog.Warn("API readiness failed", "postgres", checks.Postgres, "redis", checks.Redis)
 			writeHealth(w, http.StatusServiceUnavailable, "unavailable", &checks)
 			return
 		}

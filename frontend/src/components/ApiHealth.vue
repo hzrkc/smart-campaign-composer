@@ -14,8 +14,8 @@ const { status, failedServices, check } = useApiHealth()
   >
     <span class="size-2 rounded-full" :class="{
       'bg-emerald-500': status === 'online',
-      'bg-warning-soft0': status === 'checking',
-      'bg-danger-soft0': status === 'unavailable',
+      'bg-amber-500': status === 'checking',
+      'bg-rose-500': status === 'unavailable',
     }"></span>
     <span role="status">
       API {{ status }}

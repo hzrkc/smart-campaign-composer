@@ -34,11 +34,13 @@ func readStream(body io.Reader, emit func(string) error) error {
 	const (
 		initial = iota
 		started
-		writing
+		inBlock
 		closed
 		finished
 	)
 	state := initial
+	index := 0
+	var block string
 	for scanner.Scan() {
 		line := scanner.Text()
 		if line != "" {
@@ -62,7 +64,7 @@ func readStream(body io.Reader, emit func(string) error) error {
 			return Interrupted
 		}
 		event, data = "", nil
-		first := e.Index != nil && *e.Index == 0
+		current := e.Index != nil && *e.Index == index
 		switch e.Type {
 		case "message_start":
 			if state != initial {
@@ -70,22 +72,38 @@ func readStream(body io.Reader, emit func(string) error) error {
 			}
 			state = started
 		case "content_block_start":
-			if state != started || !first || e.Block.Type != "text" || e.Block.Text != "" {
+			if state != started || !current || e.Block.Text != "" {
 				return Interrupted
 			}
-			state = writing
+			switch e.Block.Type {
+			case "text", "thinking", "redacted_thinking":
+				block, state = e.Block.Type, inBlock
+			default:
+				return Interrupted
+			}
 		case "content_block_delta":
-			if state != writing || !first || e.Delta.Type != "text_delta" || e.Delta.Text == nil {
+			if state != inBlock || !current {
+				return Interrupted
+			}
+			// Never forward thinking, signatures or redacted payloads to the UI.
+			if block == "thinking" && (e.Delta.Type == "thinking_delta" || e.Delta.Type == "signature_delta") {
+				continue
+			}
+			if block != "text" || e.Delta.Type != "text_delta" || e.Delta.Text == nil {
 				return Interrupted
 			}
 			if err := emit(*e.Delta.Text); err != nil {
 				return err
 			}
 		case "content_block_stop":
-			if state != writing || !first {
+			if state != inBlock || !current {
 				return Interrupted
 			}
-			state = closed
+			index++
+			state = started
+			if block == "text" {
+				state = closed
+			}
 		case "message_delta":
 			if state != closed || e.Delta.StopReason != "end_turn" {
 				return Interrupted

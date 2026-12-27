@@ -5,11 +5,23 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime"
 	"net/http"
 )
 
 func fail(w http.ResponseWriter, code int, message string) {
+	// Only fixed server-side failure labels are safe to log. Validation
+	// errors can contain arbitrary field names supplied by a caller.
+	if code >= 500 {
+		reason := "internal_error"
+		switch message {
+		case "metrics_unavailable", "progress_unavailable", "approval_unavailable", "provider_unavailable",
+			"temporary_failure", "audience preview unavailable", "content validation unavailable", "generation unavailable":
+			reason = message
+		}
+		slog.Error("HTTP request failed", "status", code, "reason", reason)
+	}
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
 }

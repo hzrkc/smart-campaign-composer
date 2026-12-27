@@ -1,9 +1,11 @@
 package httpapi_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -87,5 +89,26 @@ func TestDraftEventContract(t *testing.T) {
 	if strings.Contains(stream, "Private") || strings.Contains(stream, "event: complete") ||
 		!strings.HasSuffix(stream, "event: error\ndata: {\"code\":\"audience_unavailable\"}\n\n") {
 		t.Fatal(stream)
+	}
+}
+
+func TestFailureLogsExcludeRequestAndDependencyDetails(t *testing.T) {
+	var logs bytes.Buffer
+	old := slog.Default()
+	defer slog.SetDefault(old)
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	const body = `{"brief":"private-brief"}`
+	generate(body, nil)
+	p, _ := generation.NewProvider("mock", "", "")
+	generate(body, &generation.Service{
+		Provider:   p,
+		Cities:     func(context.Context) ([]string, error) { return nil, errors.New("private-connection") },
+		Recipients: func(context.Context, segment.Rule, time.Time) ([]content.Recipient, error) { return nil, nil },
+	})
+	if !strings.Contains(logs.String(), "status=503") || !strings.Contains(logs.String(), "audience_unavailable") || strings.Contains(logs.String(), "private-") {
+		t.Fatal("missing or unsafe failure logs")
+	}
+	if generation.Code(generation.Failure("private-upstream")) != generation.ProviderError {
+		t.Fatal("unrecognized failure leaked")
 	}
 }

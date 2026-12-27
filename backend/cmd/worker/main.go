@@ -33,32 +33,42 @@ func main() {
 		ContextTimeoutEnabled: true, DialTimeout: time.Second, ReadTimeout: time.Second, WriteTimeout: time.Second})
 	defer cache.Close()
 	queue := database.DeliveryStore{DB: pool}
+	pacer := delivery.Pacer{Redis: cache}
 	var nextBeat time.Time
 	w := delivery.Worker{
 		Queue: queue,
 		Observe: func(channel string, r delivery.Result) {
-			slog.Info("Delivery attempt recorded", "channel", channel, "outcome", r.Outcome, "http_status", r.Status)
+			level := slog.LevelInfo
+			if r.Outcome != "accepted" {
+				level = slog.LevelWarn
+			}
+			slog.Log(ctx, level, "Delivery attempt recorded", "channel", channel, "outcome", r.Outcome, "http_status", r.Status)
 		},
-		Acquire: (delivery.Pacer{Redis: cache}).Acquire,
-		Ready: func(ctx context.Context) error {
+		Acquire: pacer.Acquire,
+		Available: func(ctx context.Context) (delivery.Channels, error) {
 			ping, cancel := context.WithTimeout(ctx, time.Second)
 			defer cancel()
 			if time.Now().After(nextBeat) {
 				if err := queue.Beat(ping); err != nil {
-					return err
+					return delivery.Channels{}, err
 				}
 				nextBeat = time.Now().Add(3 * time.Second)
 			}
-			return cache.Ping(ping).Err()
+			return pacer.Available(ping)
 		},
 		Send: delivery.NewSender("http://mock-provider:8080/messages"),
 	}
 	log.Print("Worker started for local mock delivery")
-	w.Run(ctx, func(err error) {
-		if errors.Is(err, delivery.ErrLeaseLost) {
-			log.Print("Delivery lease lost")
-			return
-		}
-		log.Print("Worker step failed, polling will resume")
-	})
+	w.Run(ctx, reportFailure)
+}
+
+func reportFailure(err error) {
+	reason := "dependency_failure"
+	switch {
+	case errors.Is(err, delivery.ErrLeaseLost):
+		reason = "lease_lost"
+	case errors.Is(err, context.DeadlineExceeded):
+		reason = "timeout"
+	}
+	slog.Error("Worker step failed", "reason", reason)
 }

@@ -23,7 +23,7 @@ The Vue UI, Go API and private mock provider run after database initialization. 
 - Keep Go HTTP handlers limited to request parsing and response formatting. Separate business rules from database access.
 - Give each major Vue screen section its own component. Keep API calls and SSE lifecycles in composables.
 - PostgreSQL owns users, events, consent, approved content, recipient snapshots, durable delivery jobs, retry scheduling and results. Commit approval and job creation in one transaction.
-- Redis coordinates only the shared per-channel sending rate. Pause dispatch if coordination is unavailable. Keep waiting and provider I/O outside database transactions.
+- Redis coordinates per-channel pacing and bounded 429 cooldowns. Pause dispatch if coordination is unavailable. Keep waiting and provider I/O outside database transactions.
 
 ## Campaign rules
 
@@ -40,7 +40,7 @@ The Vue UI, Go API and private mock provider run after database initialization. 
 
 - Enforce one logical delivery per (campaign_id, user_id, channel). Reuse the same Idempotency-Key and payload across provider retries. Test concurrent approvals, worker recovery and connection loss after acceptance. A timeout alone does not establish failure.
 - Pace all attempts, including retries, across workers and campaigns at up to 100 per second per channel, without catch-up bursts. Measure actual requests at the provider, including after Redis recovery.
-- Respect Retry-After on 429 responses in both seconds and HTTP-date formats. Keep attempt counts, unique provider acceptances and unresolved outcomes distinguishable. Provider acceptance does not prove inbox delivery.
+- Respect Retry-After on 429 responses in both seconds and HTTP-date formats. Skip busy or cooling channels during claim. Preserve each job’s full retry deadline even when the shared cooldown is capped. Keep attempt counts, unique provider acceptances and unresolved outcomes distinguishable. Provider acceptance does not prove inbox delivery.
 
 ## Verification and delivery
 

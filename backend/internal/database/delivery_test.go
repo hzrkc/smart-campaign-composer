@@ -20,21 +20,29 @@ func deliveryFixture(t *testing.T) (approvalFixture, DeliveryStore) {
 	return f, DeliveryStore{DB: f.pool}
 }
 
+var bothChannels = delivery.Channels{SMS: true, Email: true}
+
+func alwaysAvailable(context.Context) (delivery.Channels, error) { return bothChannels, nil }
+
 // Queue tests isolate pacing. The multi-worker integration suite uses real Redis.
 func immediatePermit(context.Context, delivery.Lease) (delivery.Permit, error) {
-	return delivery.Permit{Check: func(context.Context) error { return nil }, Release: func() {}}, nil
+	return delivery.Permit{
+		Cooldown: func(context.Context, string) error { return nil },
+		Check:    func(context.Context) error { return nil },
+		Release:  func() {},
+	}, nil
 }
 
 func workerFor(queue DeliveryStore, s *httptest.Server) delivery.Worker {
 	return delivery.Worker{
-		Queue: queue, Acquire: immediatePermit, Ready: func(context.Context) error { return nil },
+		Queue: queue, Acquire: immediatePermit, Available: alwaysAvailable,
 		Send: delivery.NewSender(s.URL + "/messages"),
 	}
 }
 
 func claim(t *testing.T, q DeliveryStore) delivery.Lease {
 	t.Helper()
-	l, found, err := q.Claim(t.Context())
+	l, found, err := q.Claim(t.Context(), bothChannels)
 	if err != nil || !found || l.RecipientID == 0 || l.Token == "" {
 		t.Fatalf("claim failed: %v", err)
 	}
@@ -97,7 +105,7 @@ func TestDeliveryClaimSkipsLockedHead(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
-	next, ok, err := q.Claim(ctx)
+	next, ok, err := q.Claim(ctx, bothChannels)
 	if err != nil || !ok || next.RecipientID == locked {
 		t.Fatalf("failed to skip the locked row: %v", err)
 	}
@@ -162,7 +170,7 @@ func TestDeliveryLeaseRecovery(t *testing.T) {
 	f, q := deliveryFixture(t)
 	onlyFirstJob(t, f)
 	old := claim(t, q)
-	if _, found, err := q.Claim(t.Context()); err != nil || found {
+	if _, found, err := q.Claim(t.Context(), bothChannels); err != nil || found {
 		t.Fatal("stole active or future job")
 	}
 	expire(t, f)
@@ -254,12 +262,14 @@ func TestDeliveryFailureStates(t *testing.T) {
 func TestDeliveryUnavailable(t *testing.T) {
 	f, q := deliveryFixture(t)
 	w := workerFor(q, providerServer(t, f.pool, "success"))
-	w.Ready = func(context.Context) error { return errors.New("redis unavailable") }
+	w.Available = func(context.Context) (delivery.Channels, error) {
+		return delivery.Channels{}, errors.New("redis unavailable")
+	}
 	if found, err := w.Step(t.Context()); found || err == nil {
 		t.Fatal("claimed while unavailable")
 	}
 	assertSQL(t, f.db, "SELECT count(*)=4 FROM delivery_jobs WHERE status='pending'")
-	if _, found, err := (DeliveryStore{}).Claim(t.Context()); found || err == nil {
+	if _, found, err := (DeliveryStore{}).Claim(t.Context(), bothChannels); found || err == nil {
 		t.Fatal("nil DB returned empty queue")
 	}
 	l := claim(t, q)

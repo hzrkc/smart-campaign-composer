@@ -17,23 +17,24 @@ var errNoQueue = errors.New("delivery database unavailable")
 
 // Claim uses the database clock. The lock lasts only for this statement.
 // An expired claim gets a new token while retaining the same provider key.
-func (s DeliveryStore) Claim(ctx context.Context) (delivery.Lease, bool, error) {
+func (s DeliveryStore) Claim(ctx context.Context, channels delivery.Channels) (delivery.Lease, bool, error) {
 	if s.DB == nil {
 		return delivery.Lease{}, false, errNoQueue
 	}
 	var lease delivery.Lease
 	err := s.DB.QueryRow(ctx, `WITH candidate AS (
-        SELECT recipient_id FROM delivery_jobs
-        WHERE status IN ('pending', 'processing', 'retry_pending')
+        SELECT j.recipient_id,r.channel FROM delivery_jobs j
+        JOIN campaign_recipients r ON r.id=j.recipient_id
+        WHERE (($1::boolean AND r.channel='sms') OR ($2::boolean AND r.channel='email'))
+          AND status IN ('pending', 'processing', 'retry_pending')
           AND COALESCE(lease_until, available_at) <= statement_timestamp()
         ORDER BY COALESCE(lease_until, available_at), recipient_id
-        LIMIT 1 FOR UPDATE SKIP LOCKED
+        LIMIT 1 FOR UPDATE OF j SKIP LOCKED
     )
     UPDATE delivery_jobs j SET status='processing', lease_token=gen_random_uuid(),
         lease_until=clock_timestamp()+interval '15 seconds'
     FROM candidate c WHERE c.recipient_id=j.recipient_id
-    RETURNING j.recipient_id, j.lease_token::text,
-        (SELECT channel FROM campaign_recipients WHERE id=j.recipient_id)`).Scan(&lease.RecipientID, &lease.Token, &lease.Channel)
+    RETURNING j.recipient_id, j.lease_token::text,c.channel`, channels.SMS, channels.Email).Scan(&lease.RecipientID, &lease.Token, &lease.Channel)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return delivery.Lease{}, false, nil
 	}

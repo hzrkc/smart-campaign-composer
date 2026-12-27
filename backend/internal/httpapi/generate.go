@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -58,6 +59,8 @@ func generateDraft(service *generation.Service) http.HandlerFunc {
 			event := "error"
 			if code == generation.Clarify || code == generation.UnknownCity {
 				event = "needs_clarification"
+			} else {
+				slog.Error("Draft generation failed", "reason", code)
 			}
 			_ = send(event, map[string]generation.Failure{"code": code})
 			return
