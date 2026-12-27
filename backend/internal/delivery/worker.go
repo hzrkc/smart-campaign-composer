@@ -39,6 +39,7 @@ type Queue interface {
 
 type Worker struct {
 	Queue   Queue
+	Observe func(string, Result)
 	Ready   func(context.Context) error
 	Acquire func(context.Context, Lease) (Permit, error)
 	Send    func(context.Context, Payload) Result
@@ -92,7 +93,11 @@ func (w Worker) Step(ctx context.Context) (bool, error) {
 	// Persist evidence even when SIGTERM cancelled an in-flight request.
 	finish, stop := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	defer stop()
-	return true, w.Queue.Finish(finish, lease, result)
+	err = w.Queue.Finish(finish, lease, result)
+	if err == nil && w.Observe != nil {
+		w.Observe(lease.Channel, result)
+	}
+	return true, err
 }
 
 // Only safe before Send. A coordination outage must not spend the retry budget.

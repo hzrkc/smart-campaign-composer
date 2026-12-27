@@ -66,6 +66,7 @@ it('reviews the latest edited copy and sends only the confirmed draft and revisi
   expect(key(0)).toMatch(/^[a-f0-9-]{36}$/)
   expect(JSON.parse(init(0).body as string)).toEqual({ ...draft, sms: 'Merhaba {{first_name}} 👋', audience_revision: audience.audience_revision })
   expect(view.get('h1').text()).toBe('Campaign approved')
+  expect(view.emitted('approved')).toEqual([[receipt.campaign_id]])
   expect(view.text()).not.toContain('New campaign')
   expect(view.text()).toContain(receipt.campaign_id)
   expect(view.find('textarea').exists()).toBe(false)

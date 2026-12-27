@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
@@ -31,12 +32,23 @@ func main() {
 	cache := redis.NewClient(&redis.Options{Addr: addr, MaxRetries: -1, DialerRetries: 1,
 		ContextTimeoutEnabled: true, DialTimeout: time.Second, ReadTimeout: time.Second, WriteTimeout: time.Second})
 	defer cache.Close()
+	queue := database.DeliveryStore{DB: pool}
+	var nextBeat time.Time
 	w := delivery.Worker{
-		Queue:   database.DeliveryStore{DB: pool},
+		Queue: queue,
+		Observe: func(channel string, r delivery.Result) {
+			slog.Info("Delivery attempt recorded", "channel", channel, "outcome", r.Outcome, "http_status", r.Status)
+		},
 		Acquire: (delivery.Pacer{Redis: cache}).Acquire,
 		Ready: func(ctx context.Context) error {
 			ping, cancel := context.WithTimeout(ctx, time.Second)
 			defer cancel()
+			if time.Now().After(nextBeat) {
+				if err := queue.Beat(ping); err != nil {
+					return err
+				}
+				nextBeat = time.Now().Add(3 * time.Second)
+			}
 			return cache.Ping(ping).Err()
 		},
 		Send: delivery.NewSender("http://mock-provider:8080/messages"),

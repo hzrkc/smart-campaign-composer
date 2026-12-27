@@ -106,7 +106,7 @@ Just before dispatch, a short transaction checks the current lease and the live 
 
 Store each result against its own token. A late receipt can complete an old attempt without overwriting the newer owner's job or reversing an opt-out. A crash between authorization and recording the response leaves an uncertain attempt. After lease expiry, a worker checks consent again and can safely replay the frozen payload while the provider retains its key.
 
-Keep the worker profile opt-in so reviewers can inspect snapshots before consuming existing jobs. Redis PING guards job acquisition. The channel permit controls dispatch.
+Start one worker by default so approval leads directly to simulated dispatch. Use `--scale worker=0` when inspecting existing snapshots. Redis PING guards job acquisition. The channel permit controls dispatch.
 
 ## Retry budget and evidence
 
@@ -133,3 +133,13 @@ Separate process liveness from readiness. Compose checks `/api/live` so the UI c
 Use a single local entry point through Vite's API proxy. This avoids a separate development CORS setup. Rebuild the images to pick up source changes. Vite is a development server.
 
 Run the default suite in short-lived Compose services to avoid host SDKs and browser downloads. A separate Playwright suite is planned because component tests cannot establish actual browser streaming or navigation behavior.
+
+## Delivery progress and service status
+
+A single SQL statement reads the approved counts, job states and simulator evidence at one snapshot. Attempts and observed requests are counted separately for each job to avoid multiplying rows on retry. Reject inconsistent totals instead of reporting false completion. Only approved templates and aggregate counts leave the API. A campaign URL survives reloads without storing personalized content in the browser. This local demo has no access control.
+
+Count terminal jobs once, including unknown outcomes. Keep worker confirmations and unique mock acceptances separate. A lost acknowledgement can leave evidence of acceptance even if consent later blocks a retry. The simulator shares PostgreSQL for this demo. A remote provider would need a separate reconciliation mechanism.
+
+Serial polling avoids overlapping queries and persistent connections. Each active tab reads one campaign roughly once a second, backing off to ten seconds on errors. Stop at completion. Costs grow with audience size and active viewers. Measure query latency and consider cached summaries or push updates before increasing scale.
+
+Keep API liveness and readiness independent of dispatch. A shared, database-timed heartbeat records the most recent worker poll about every three seconds. It expires after 15 seconds and cannot identify a single stalled replica. Probe the mock process and Redis separately. The worker logs channel, outcome and HTTP status after persisting an attempt.

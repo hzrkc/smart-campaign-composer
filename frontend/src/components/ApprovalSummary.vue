@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import type { Audience, Draft } from '../types/campaign'
+import type { Reach, Copy } from '../types/campaign'
 import AudienceMetrics from './AudienceMetrics.vue'
 
-defineProps<{ review: { draft: Draft; audience: Audience } }>()
+defineProps<{ review: { draft: Copy; audience: Reach } }>()
 </script>
 
 <template>

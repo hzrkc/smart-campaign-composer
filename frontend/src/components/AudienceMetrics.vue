@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { Audience } from '../types/campaign'
+import type { Reach } from '../types/campaign'
 
-defineProps<{ audience: Audience }>()
+defineProps<{ audience: Reach }>()
 
 const metrics = [
   { field: 'matched_users', label: 'Matched users', icon: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0Zm9 14v-2a4 4 0 0 0-3-3.9M16 3.2a4 4 0 0 1 0 7.6' },

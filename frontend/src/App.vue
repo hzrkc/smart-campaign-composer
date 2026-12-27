@@ -1,7 +1,16 @@
 <script setup lang="ts">
+import CampaignDashboard from './components/CampaignDashboard.vue'
 import ApiHealth from './components/ApiHealth.vue'
 import CampaignComposer from './components/CampaignComposer.vue'
 import ThemeToggle from './components/ThemeToggle.vue'
+
+const initialId = new URLSearchParams(window.location.search).get('campaign')
+
+function remember(id: string) {
+  const url = new URL(window.location.href)
+  url.searchParams.set('campaign', id)
+  window.history.replaceState(null, '', url)
+}
 </script>
 
 <template>
@@ -24,6 +33,7 @@ import ThemeToggle from './components/ThemeToggle.vue'
 
   <main class="mx-auto max-w-4xl px-4 pt-8 pb-12 sm:px-8 sm:pt-11">
     <p class="mb-3 text-xs font-bold tracking-[0.16em] text-accent uppercase">Campaign workspace</p>
-    <CampaignComposer />
+    <CampaignDashboard v-if="initialId !== null" :id="initialId" />
+    <CampaignComposer v-else @approved="remember" />
   </main>
 </template>

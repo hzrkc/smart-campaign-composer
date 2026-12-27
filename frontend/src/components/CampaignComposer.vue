@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { useCampaignEditor } from '../composables/useCampaignEditor'
 import ApprovalDialog from './ApprovalDialog.vue'
-import ApprovalSummary from './ApprovalSummary.vue'
+import { watch } from 'vue'
+import CampaignDashboard from './CampaignDashboard.vue'
 import ApprovalBar from './ApprovalBar.vue'
 import AudiencePreview from './AudiencePreview.vue'
 import BriefEditor from './BriefEditor.vue'
@@ -13,20 +14,15 @@ const {
   approval, locked, reviewApproval, approve, cancelApproval, retryApproval,
   dirty, confirmation, canApprove, lockReason, submit, confirm, edit, refresh, retryValidation,
 } = useCampaignEditor()
+
+const emit = defineEmits<{ approved: [id: string] }>()
+watch(approval, state => {
+  if (state.status === 'approved') emit('approved', state.receipt.campaign_id)
+})
 </script>
 
 <template>
-  <section v-if="approval.status === 'approved'" class="rounded-2xl border border-line bg-panel p-5 shadow-sm sm:p-7">
-    <div role="status">
-      <h1 class="text-3xl font-semibold tracking-tight text-accent">Campaign approved</h1>
-      <p class="mt-2 text-sm text-muted">Campaign ID <code class="wrap-anywhere">{{ approval.receipt.campaign_id }}</code></p>
-      <p class="mt-1 text-sm text-muted">
-        {{ approval.review.audience.total_planned_messages }} messages queued for local mock delivery.
-      </p>
-    </div>
-    <ApprovalSummary :review="approval.review" />
-    <a href="/" class="mt-5 inline-block rounded-xl bg-accent-soft px-4 py-3 text-sm font-semibold text-accent hover:bg-accent-hover">Create another campaign</a>
-  </section>
+  <CampaignDashboard v-if="approval.status === 'approved'" :id="approval.receipt.campaign_id" approved />
   <div v-else class="space-y-5">
     <div>
       <h1 class="text-4xl font-semibold tracking-tight sm:text-5xl">New campaign</h1>

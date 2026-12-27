@@ -13,7 +13,7 @@ import (
 	"smartcampaigncomposer/internal/strictjson"
 )
 
-var receiptID = regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+var uuidFormat = regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 // NewSender returns a single-attempt client. The executable supplies a fixed
 // private provider endpoint. Tests supply a loopback server.
@@ -63,7 +63,7 @@ func NewSender(endpoint string) func(context.Context, Payload) Result {
 				return unknown
 			}
 			var id string
-			if strictjson.DecodeFields(raw, map[string]any{"message_id": &id}) == nil && receiptID.MatchString(id) {
+			if strictjson.DecodeFields(raw, map[string]any{"message_id": &id}) == nil && uuidFormat.MatchString(id) {
 				return Result{Outcome: "accepted", Status: status, MessageID: id}
 			}
 		case status == http.StatusTooManyRequests || status == http.StatusRequestTimeout || status >= 500:

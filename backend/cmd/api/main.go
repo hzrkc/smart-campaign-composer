@@ -76,7 +76,12 @@ func newHandler(databaseURL, redisAddr string) (http.Handler, func(), error) {
 		Recipients: audience.Recipients,
 	}
 	campaigns := database.CampaignStore{DB: db}
-	return httpapi.NewRouter(checker, audience.Count, audience.Recipients, generator, campaigns.Approve), func() {
+	router := httpapi.NewRouter(checker, audience.Count, audience.Recipients, generator, campaigns.Approve)
+	store := database.DeliveryStore{DB: db}
+	httpapi.Dashboard{Progress: store.Progress, Metrics: store.Metrics, Services: health.Delivery{
+		Worker: store.CheckWorker, Redis: checker.Redis, Provider: health.ProviderProbe("http://mock-provider:8080/live"),
+	}}.Register(router)
+	return router, func() {
 		db.Close()
 		_ = cache.Close()
 	}, nil

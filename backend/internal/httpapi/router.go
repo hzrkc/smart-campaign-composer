@@ -10,7 +10,7 @@ import (
 	"smartcampaigncomposer/internal/health"
 )
 
-func NewRouter(checker health.Checker, count CountAudience, recipients LoadRecipients, generator *generation.Service, approve ApproveCampaign) http.Handler {
+func NewRouter(checker health.Checker, count CountAudience, recipients LoadRecipients, generator *generation.Service, approve ApproveCampaign) chi.Router {
 	router := chi.NewRouter()
 	router.Post("/api/campaigns/approve", approveCampaign(approve))
 	router.Post("/api/drafts/generate", generateDraft(generator))

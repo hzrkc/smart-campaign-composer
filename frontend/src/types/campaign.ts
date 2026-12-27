@@ -21,21 +21,24 @@ export interface Draft extends Copy {
   segment: Segment
 }
 
-export interface Audience {
-  summary: string
+export interface Audience extends Reach {
   as_of: string
   audience_revision: string
+}
+
+export interface Reach {
+  summary: string
   matched_users: number
   sms_reachable: number
   email_reachable: number
   total_planned_messages: number
 }
 
-function record(value: unknown): value is Record<string, unknown> {
+export function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
 }
 
-function nonblank(value: unknown): value is string {
+export function nonblank(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0
 }
 
@@ -58,7 +61,7 @@ export function isDraft(value: unknown): value is Draft {
       segment.events.length > 0 && segment.events.every(condition)))
 }
 
-function count(value: unknown): value is number {
+export function count(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
 

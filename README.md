@@ -1,6 +1,6 @@
 # Smart Campaign Composer
 
-The Vue 3 composer turns a brief into a draft and previews its synthetic audience. The Go API validates targeting and personalized content. Approval stores a fixed delivery plan in PostgreSQL. Optional workers use a private simulator. No external messages are sent.
+The Vue 3 composer turns a brief into a draft and previews its synthetic audience. The Go API validates targeting and personalized content. Approval stores a fixed delivery plan in PostgreSQL. One worker starts by default and sends to a private simulator. No external messages are sent.
 
 ## Run locally
 
@@ -9,6 +9,8 @@ Start Docker with Linux containers and Compose v2 or later. From the repository 
 ```sh
 docker compose up
 ```
+
+**Existing data:** Startup processes all due jobs in the project, including older approvals. Use `docker compose up --scale worker=0` to inspect the queue without processing it.
 
 Open [the composer](http://127.0.0.1:8080). No `.env`, API key, host Go or Node installation is required. Set `APP_PORT` if port 8080 is busy. Only the frontend binds to the host, on loopback. The database password in Compose is for local development only.
 
@@ -21,7 +23,9 @@ Use synthetic briefs. With an API key, generation sends the brief and city catal
 3. Edit a message. Try `{{coupon}}` to see a placeholder error, then replace it with `{{first_name}}`. Counters update immediately. The API checks the current copy against reachable recipients after 400 ms without edits.
 4. **Refresh** repeats both reach and content checks. **Retry validation** checks the same copy again. Neither calls the model.
 5. **Regenerate** uses the original brief. If you edited a message, confirm before replacing it or choose **Keep editing**. Failed regeneration restores the previous copy and repeats both checks. **Edit brief** lets you discard manual edits before changing the audience.
-6. Choose **Approve campaign**, review all three messages and the audience, then select **Confirm approval**. A receipt shows the campaign ID and queued message count. **Back to editing** closes the review without writing anything.
+6. Choose **Approve campaign**, review all three messages and the audience, then select **Confirm approval**. The dashboard opens and adds the campaign ID to the URL. **Back to editing** closes the review without writing anything.
+
+7. Refresh the page or reopen its URL to resume tracking. Expand **Approved audience and messages** to check the original templates. Use **Create another campaign** to return to the composer.
 
 In Mock mode, try `Berlin için hatırlatma gönder.` and generate again to see the city guidance.
 
@@ -38,6 +42,16 @@ Run `docker compose stop redis` and click the badge. Expect **API unavailable** 
 ```
 
 Run `docker compose start redis` and recheck. Both values should return to `true` with status `ok`. [GET /api/live](http://127.0.0.1:8080/api/live) reports HTTP 200 while the Go process responds, even during a dependency outage. Compose uses that endpoint to start the frontend. Initial startup still requires a successful PostgreSQL seed.
+
+## Track a campaign
+
+Bookmark `/?campaign=<id>` to return to an approval. The dashboard reads `GET /api/campaigns/{id}/progress` one second after each successful response. A temporary failure preserves the last snapshot and slows polling. Both dashboard checks stop when all jobs finish. **Refresh** updates both on demand.
+
+- Finished jobs include accepted, failed, opted out and unknown outcomes. A full bar means processing ended. A failed job or an uncertain outcome warrants review.
+- **Accepted** counts worker confirmations. **Unique acceptances** counts keys accepted by the simulator. A lost response followed by an opt-out can leave a skipped job with a provider acceptance. Neither number proves delivery to a device.
+- **Worker attempts** counts recorded attempts. **Provider requests** counts requests observed by the simulator, including replays. Connection failures can prevent an attempt from reaching it.
+- [Delivery health](http://127.0.0.1:8080/api/delivery/health) returns HTTP 200 with independent worker, provider and Redis flags. The dashboard checks every five seconds. A worker heartbeat in PostgreSQL within 15 seconds means at least one worker recently polled. The provider check only probes its process.
+- [Metrics](http://127.0.0.1:8080/api/metrics) returns project-wide JSON counts for campaigns, jobs, active jobs, attempts, pending retries, failures and unknown outcomes. The dashboard does not poll these totals.
 
 ## Inspect the demo audience
 
@@ -169,15 +183,15 @@ Count attempts in `mock_provider_attempts` and unique acceptances in `mock_provi
 
 ## Run delivery workers
 
-Default startup leaves the queue available for inspection. Starting workers processes **all due jobs in the selected Compose project**, including previously approved campaigns. To try the flow with separate data in PowerShell, use a new project name and a free port.
+To inspect pending jobs, start with zero workers. To try the flow with separate data in PowerShell, use a new project name and a free port.
 
 ```powershell
 $env:APP_PORT = '18111'
 $env:LLM_PROVIDER = 'mock'
-docker compose -p worker-demo up -d --build --wait frontend mock-provider redis
+docker compose -p worker-demo up -d --build --wait --scale worker=0
 ```
 
-Approve a campaign at [the isolated composer](http://127.0.0.1:18111). Then run the following commands from the same shell. The worker service is in an optional profile. Explicitly targeting it activates that service.
+Approve a campaign at [the isolated composer](http://127.0.0.1:18111). Then run the following commands from the same shell. The dashboard should start updating as the two workers process the queue.
 
 ```powershell
 docker compose -p worker-demo up -d --build --scale worker=2 worker
@@ -185,7 +199,7 @@ docker compose -p worker-demo exec -T postgres psql -U composer -d composer -c "
 docker compose -p worker-demo exec -T postgres psql -U composer -d composer -c "SELECT outcome, count(*) FROM mock_provider_attempts GROUP BY outcome"
 ```
 
-Repeat the counts until processing stops. Stop these workers with `docker compose -p worker-demo stop worker`. Use `docker compose -p worker-demo --profile worker down` to stop the demo services. The project volume survives. Open a fresh shell to return to your usual port and model settings.
+Repeat the counts until processing stops. Stop these workers with `docker compose -p worker-demo stop worker`. Use `docker compose -p worker-demo down` to stop the demo services. The project volume survives. Open a fresh shell to return to your usual port and model settings.
 
 - All workers share one Redis permit per channel across campaigns, including retries. The next owner waits at least 10 ms before attempting a send. Redis errors pause dispatch. Throughput can be lower than 100 attempts per second per channel. Idle periods grant no extra capacity.
 - Workers read live channel consent immediately before dispatch. Revoked consent produces `skipped_opted_out` without a new provider call. The destination and personalized text come from approval.
@@ -244,4 +258,4 @@ Offer checks are heuristics. `sms.unexpected_amount` flags an unauthorized amoun
 
 Vite serves the development UI and forwards `/api` to the Go service on the private Compose network. Readiness checks connectivity only. They do not verify campaign data or delivery behavior.
 
-Drafts and edits clear on reload. Approved campaigns persist in PostgreSQL. The UI has no campaign history yet. Delivery tracking is pending. The provider can still receive a request already in flight when Redis goes down. See [technical decisions](DECISIONS.md).
+Drafts and edits clear on reload. Approved campaigns persist in PostgreSQL. There is no campaign list or authentication. Anyone with local access and the campaign ID can read the approved templates and aggregate progress. The provider can still receive a request already in flight when Redis goes down. See [technical decisions](DECISIONS.md).
