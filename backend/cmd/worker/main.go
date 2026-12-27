@@ -32,8 +32,8 @@ func main() {
 		ContextTimeoutEnabled: true, DialTimeout: time.Second, ReadTimeout: time.Second, WriteTimeout: time.Second})
 	defer cache.Close()
 	w := delivery.Worker{
-		Queue: database.DeliveryStore{DB: pool},
-		// Availability guard only. Shared pacing is a separate milestone.
+		Queue:   database.DeliveryStore{DB: pool},
+		Acquire: (delivery.Pacer{Redis: cache}).Acquire,
 		Ready: func(ctx context.Context) error {
 			ping, cancel := context.WithTimeout(ctx, time.Second)
 			defer cancel()

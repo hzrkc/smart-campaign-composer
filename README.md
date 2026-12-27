@@ -187,13 +187,31 @@ docker compose -p worker-demo exec -T postgres psql -U composer -d composer -c "
 
 Repeat the counts until processing stops. Stop these workers with `docker compose -p worker-demo stop worker`. Use `docker compose -p worker-demo --profile worker down` to stop the demo services. The project volume survives. Open a fresh shell to return to your usual port and model settings.
 
-- Each worker checks Redis availability before claiming one job. Shared pacing is pending. Do not use this profile to demonstrate a rate guarantee.
+- All workers share one Redis permit per channel across campaigns, including retries. The next owner waits at least 10 ms before attempting a send. Redis errors pause dispatch. Throughput can be lower than 100 attempts per second per channel. Idle periods grant no extra capacity.
 - Workers read live channel consent immediately before dispatch. Revoked consent produces `skipped_opted_out` without a new provider call. The destination and personalized text come from approval.
 - A worker crash leaves a 15-second lease. Another worker can recover the job and reuse the same provider key. A replay and an initial acceptance both produce `accepted`.
 - A job has up to three authorized attempts, including the first. HTTP 408, 429, 5xx and uncertain results such as timeouts, disconnects and invalid receipts schedule another attempt if budget remains. Other 4xx responses stop retries.
 - For `retry_pending` jobs, PostgreSQL stores the earliest retry time in `available_at`. Backoff starts at one second, then two seconds. A later `Retry-After` in seconds or HTTP-date takes precedence. Each delay includes up to 250 ms of extra jitter. No worker sleeps on a job while waiting for its retry time.
 - An unresolved timeout remains `unknown` if retries run out. Definite failures end as `failed`. A valid receipt resolves a prior uncertain attempt. If consent is revoked, the job stops as `skipped_opted_out` and earlier attempt evidence remains available.
 - `delivery_attempts` records authorizations and responses. Compare them with `mock_provider_attempts` to check what reached the simulator. An interrupted attempt can remain unknown even after a later attempt resolves the job.
+
+### Check pacing at the provider
+
+In the isolated demo, set `$env:MOCK_PROVIDER_SCENARIO = 'temporary'` before starting the provider to make each delivery fail once. Approve two campaigns. Run workers as above, optionally with `--scale worker=6`. Use `docker compose -p worker-demo stop redis` and `docker compose -p worker-demo start redis` while work is pending. Check the provider counts during the outage and again after recovery.
+
+This PowerShell query measures all observed requests in that project, including retries and any direct provider probes. Use a fresh project for a worker-only measurement. Look for gaps of at least 10 ms and at most 100 arrivals per channel in each rolling second.
+
+```powershell
+docker compose -p worker-demo exec -T postgres psql -U composer -d composer -c "
+WITH arrivals AS (
+  SELECT channel,
+         received_at - lag(received_at) OVER (PARTITION BY channel ORDER BY received_at) AS gap,
+         count(*) OVER (PARTITION BY channel ORDER BY received_at
+           RANGE BETWEEN INTERVAL '0.999999 seconds' PRECEDING AND CURRENT ROW) AS in_window
+  FROM mock_provider_attempts
+)
+SELECT channel, count(*), min(gap), max(in_window) FROM arrivals GROUP BY channel"
+```
 
 ## Test
 
@@ -226,4 +244,4 @@ Offer checks are heuristics. `sms.unexpected_amount` flags an unauthorized amoun
 
 Vite serves the development UI and forwards `/api` to the Go service on the private Compose network. Readiness checks connectivity only. They do not verify campaign data or delivery behavior.
 
-Drafts and edits clear on reload. Approved campaigns persist in PostgreSQL. The UI has no campaign history yet. Distributed rate limits and delivery tracking are pending. See [technical decisions](DECISIONS.md).
+Drafts and edits clear on reload. Approved campaigns persist in PostgreSQL. The UI has no campaign history yet. Delivery tracking is pending. The provider can still receive a request already in flight when Redis goes down. See [technical decisions](DECISIONS.md).

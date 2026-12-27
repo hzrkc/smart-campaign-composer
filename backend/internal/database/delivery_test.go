@@ -20,9 +20,14 @@ func deliveryFixture(t *testing.T) (approvalFixture, DeliveryStore) {
 	return f, DeliveryStore{DB: f.pool}
 }
 
+// Queue tests isolate pacing. The multi-worker integration suite uses real Redis.
+func immediatePermit(context.Context, delivery.Lease) (delivery.Permit, error) {
+	return delivery.Permit{Check: func(context.Context) error { return nil }, Release: func() {}}, nil
+}
+
 func workerFor(queue DeliveryStore, s *httptest.Server) delivery.Worker {
 	return delivery.Worker{
-		Queue: queue, Ready: func(context.Context) error { return nil },
+		Queue: queue, Acquire: immediatePermit, Ready: func(context.Context) error { return nil },
 		Send: delivery.NewSender(s.URL + "/messages"),
 	}
 }

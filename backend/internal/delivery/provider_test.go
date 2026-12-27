@@ -82,6 +82,34 @@ func TestDeliveryNoHiddenRetryOnReusedConnection(t *testing.T) {
 	}
 }
 
+func TestPacingReleasesOnProviderArrival(t *testing.T) {
+	var arrived atomic.Bool
+	var released atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Expect") != "100-continue" {
+			t.Error("missing arrival handshake")
+		}
+		arrived.Store(true)
+		if _, err := io.Copy(io.Discard, r.Body); err != nil {
+			t.Error(err)
+		}
+		if !released.Load() {
+			t.Error("permit held through provider processing")
+		}
+		_, _ = w.Write([]byte(receipt))
+	}))
+	defer server.Close()
+	p := testPayload()
+	p.onArrival = func() {
+		if !arrived.Load() || released.Swap(true) {
+			t.Error("unexpected permit release")
+		}
+	}
+	if result := NewSender(server.URL)(t.Context(), p); result.Outcome != "accepted" {
+		t.Fatal("missing provider receipt")
+	}
+}
+
 func TestDeliveryOutOfRangeStatus(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(600)

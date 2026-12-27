@@ -84,7 +84,7 @@ Storing destinations and personalized messages costs space and creates a copy of
 
 ## PostgreSQL owns durable work, Redis coordinates rate limits
 
-PostgreSQL and Redis run in Compose. Approval creates pending jobs. Optional workers dispatch to the local simulator. Shared pacing is pending.
+PostgreSQL and Redis run in Compose. Approval creates pending jobs. Optional workers dispatch to the local simulator. Redis coordinates worker requests across campaigns.
 
 - Persist approval, a fixed recipient list, message content and delivery jobs in one PostgreSQL transaction. A separate broker would require coordination to recover a crash between commit and publish. Workers claim and recover jobs in PostgreSQL.
 - Coordinate SMS and email pacing independently in Redis. This keeps frequent coordination off the durable write path. A PostgreSQL-only design would use fewer services. We have no measurement showing a database bottleneck at the case volume.
@@ -96,7 +96,7 @@ Run the simulator as a separate HTTP process on the Compose network. It shares t
 
 Record request arrival at the handler entrance, before parsing and locking. Persist it only for valid, committed attempts. Reserve the key on the first attempt, lock its row and compare a hash of the decoded fields in fixed order. This allows harmless JSON formatting changes. The provider stores only hashes for keys and payloads. They support equality checks and are unsuitable for protecting low-entropy personal data. Use synthetic inputs only.
 
-Commit the decision and observation together. Delay the response or terminate the HTTP connection after commit so a client can lose evidence of a successful acceptance. An accepted key retains one message ID across restarts and scenario changes. Deterministic first-attempt faults make retries reproducible. The sender owns consent checks. PostgreSQL stores the next retry time. Shared pacing is a separate milestone.
+Commit the decision and observation together. Delay the response or terminate the HTTP connection after commit so a client can lose evidence of a successful acceptance. An accepted key retains one message ID across restarts and scenario changes. Deterministic first-attempt faults make retries reproducible. The sender owns consent checks. PostgreSQL stores the next retry time. Initial requests and retries use the same pacing path.
 
 ## Worker ownership and consent
 
@@ -106,7 +106,7 @@ Just before dispatch, a short transaction checks the current lease and the live 
 
 Store each result against its own token. A late receipt can complete an old attempt without overwriting the newer owner's job or reversing an opt-out. A crash between authorization and recording the response leaves an uncertain attempt. After lease expiry, a worker checks consent again and can safely replay the frozen payload while the provider retains its key.
 
-Keep the worker profile opt-in until distributed rate control is available. Redis PING currently guards job acquisition. It provides no timing guarantee.
+Keep the worker profile opt-in so reviewers can inspect snapshots before consuming existing jobs. Redis PING guards job acquisition. The channel permit controls dispatch.
 
 ## Retry budget and evidence
 
@@ -115,6 +115,16 @@ Use three authorizations per job, including the first and any interrupted by a c
 Persist the result and next eligible time in one transaction. Use the database clock and the later of exponential backoff (one or two seconds) and a valid provider deadline, then add less than 250 ms of jitter. Empty, malformed or past Retry-After values fall back to local backoff. An overflowing all-digit delay is parked in year 9999 to avoid an immediate retry.
 
 Keep attempt evidence independent of the job state. The simulator rejects transient requests before acceptance with HTTP 429 or 500. Retry those responses, other 5xx, HTTP 408 and uncertain outcomes. A lost response may hide a committed acceptance. An uncertain history without a receipt remains unknown at exhaustion, even if the final attempt was rejected. Provider observations remain independent of worker decisions.
+
+## Global channel pacing
+
+Each worker competes for a single Redis key per channel using SET NX and a ten-second expiry. The lease token identifies the owner. The winner waits a full 10 ms outside any database transaction, even on a cold start. Workers cannot save credits or reserve future slots. Ownership is checked before consent and again before sending.
+
+If coordination fails before the POST, release the current lease and remove only its unsent authorization in one statement. A job with an earlier attempt returns to `retry_pending`. A first attempt returns to `pending`. The retry deadline stays unchanged. A failed cleanup falls back to lease recovery.
+
+Releasing at reservation time would allow a delayed sender to bunch up with its successor. The private Go provider records arrival before its first body read. The client uses HTTP/1.1 Expect: 100-continue and releases the permit on that interim response, independent of the final processing delay. Without that signal it holds the permit through the call. A Lua compare-and-delete prevents a late release from unlocking a new owner. The expiry exceeds the eight-second work budget. A crashed holder can stall its channel until expiry.
+
+This prioritizes spacing over saturation. Redis, consent and HTTP latency reduce throughput. The arrival signal relies on direct communication with this simulator. A proxy answering on the provider's behalf would change that assumption. A Redis check cannot atomically guard a network send against arbitrary process pauses, clock changes or loss of Redis state after the final check. Measure actual provider arrivals and distinguish observed bounds from a guarantee under every failure.
 
 ## Local execution and test scope
 

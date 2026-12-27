@@ -32,11 +32,40 @@ func (s DeliveryStore) Claim(ctx context.Context) (delivery.Lease, bool, error) 
     UPDATE delivery_jobs j SET status='processing', lease_token=gen_random_uuid(),
         lease_until=clock_timestamp()+interval '15 seconds'
     FROM candidate c WHERE c.recipient_id=j.recipient_id
-    RETURNING j.recipient_id, j.lease_token::text`).Scan(&lease.RecipientID, &lease.Token)
+    RETURNING j.recipient_id, j.lease_token::text,
+        (SELECT channel FROM campaign_recipients WHERE id=j.recipient_id)`).Scan(&lease.RecipientID, &lease.Token, &lease.Channel)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return delivery.Lease{}, false, nil
 	}
 	return lease, err == nil, err
+}
+
+// ReturnUnsent undoes only an unsubmitted authorization of the current owner.
+// Lost ownership or a committed result must leave all evidence intact.
+func (s DeliveryStore) ReturnUnsent(ctx context.Context, l delivery.Lease) error {
+	if s.DB == nil {
+		return errNoQueue
+	}
+	var released bool
+	err := s.DB.QueryRow(ctx, `WITH released AS (
+        UPDATE delivery_jobs j SET status=CASE WHEN EXISTS (
+            SELECT 1 FROM delivery_attempts a
+            WHERE a.recipient_id=j.recipient_id AND a.lease_token<>j.lease_token
+        ) THEN 'retry_pending' ELSE 'pending' END,
+        lease_token=NULL,lease_until=NULL
+        WHERE j.recipient_id=$1 AND j.status='processing' AND j.lease_token=$2 AND j.lease_until>clock_timestamp()
+        RETURNING j.recipient_id
+    ), unsent AS (
+        DELETE FROM delivery_attempts a USING released r
+        WHERE a.recipient_id=r.recipient_id AND a.lease_token=$2 AND a.finished_at IS NULL
+    ) SELECT EXISTS(SELECT FROM released)`, l.RecipientID, l.Token).Scan(&released)
+	if err != nil {
+		return err
+	}
+	if !released {
+		return delivery.ErrLeaseLost
+	}
+	return nil
 }
 
 // Authorize reads only consent from the live profile. All wire fields come
@@ -54,7 +83,7 @@ func (s DeliveryStore) Authorize(ctx context.Context, l delivery.Lease) (deliver
             FROM delivery_jobs j JOIN campaign_recipients r ON r.id=j.recipient_id
             JOIN users u ON u.id=r.user_id
             WHERE j.recipient_id=$1 AND j.lease_token=$2 AND j.status='processing'
-              AND j.lease_until>clock_timestamp() FOR UPDATE OF j NOWAIT`, l.RecipientID, l.Token).
+              AND r.channel=$3 AND j.lease_until>clock_timestamp() FOR UPDATE OF j NOWAIT`, l.RecipientID, l.Token, l.Channel).
 			Scan(&p.Key, &m.Channel, &m.Destination, &m.Subject, &m.Body, &allowed)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return delivery.ErrLeaseLost

@@ -14,11 +14,13 @@ var ErrLeaseLost = errors.New("delivery lease lost")
 type Lease struct {
 	RecipientID int64
 	Token       string
+	Channel     string
 }
 
 type Payload struct {
-	Key     string
-	Message mockprovider.Message
+	Key       string
+	Message   mockprovider.Message
+	onArrival func()
 }
 
 type Result struct {
@@ -31,19 +33,21 @@ type Result struct {
 type Queue interface {
 	Claim(context.Context) (Lease, bool, error)
 	Authorize(context.Context, Lease) (Payload, bool, error)
+	ReturnUnsent(context.Context, Lease) error
 	Finish(context.Context, Lease, Result) error
 }
 
 type Worker struct {
-	Queue Queue
-	Ready func(context.Context) error
-	Send  func(context.Context, Payload) Result
+	Queue   Queue
+	Ready   func(context.Context) error
+	Acquire func(context.Context, Lease) (Permit, error)
+	Send    func(context.Context, Payload) Result
 }
 
 // Step reports whether a job was claimed. A failure before finalization leaves
 // the lease recoverable. Never hold a database transaction across Send.
 func (w Worker) Step(ctx context.Context) (bool, error) {
-	if w.Queue == nil || w.Ready == nil || w.Send == nil {
+	if w.Queue == nil || w.Ready == nil || w.Acquire == nil || w.Send == nil {
 		return false, errors.New("missing worker dependency")
 	}
 	// Keep the entire claim-to-send budget well inside the 15-second lease.
@@ -56,18 +60,46 @@ func (w Worker) Step(ctx context.Context) (bool, error) {
 	if err != nil || !found {
 		return false, err
 	}
+	// Wait outside the database. Check consent only after the channel opens.
+	permit, err := w.Acquire(work, lease)
+	if err != nil {
+		return true, w.unsent(ctx, lease, err)
+	}
+	if permit.Release == nil || permit.Check == nil {
+		return true, w.unsent(ctx, lease, errors.New("invalid channel permit"))
+	}
+	defer permit.Release()
+	if err := permit.Check(work); err != nil {
+		return true, w.unsent(ctx, lease, err)
+	}
 	payload, allowed, err := w.Queue.Authorize(work, lease)
 	if err != nil || !allowed {
 		return true, err
 	}
 	if err := work.Err(); err != nil {
-		return true, err
+		return true, w.unsent(ctx, lease, err)
 	}
+	// A Redis restart during authorization invalidates outstanding permits.
+	if err := permit.Check(work); err != nil {
+		return true, w.unsent(ctx, lease, err)
+	}
+	if err := work.Err(); err != nil {
+		return true, w.unsent(ctx, lease, err)
+	}
+	payload.onArrival = permit.Release
 	result := w.Send(work, payload)
+	permit.Release()
 	// Persist evidence even when SIGTERM cancelled an in-flight request.
 	finish, stop := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	defer stop()
 	return true, w.Queue.Finish(finish, lease, result)
+}
+
+// Only safe before Send. A coordination outage must not spend the retry budget.
+func (w Worker) unsent(ctx context.Context, lease Lease, cause error) error {
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
+	return errors.Join(cause, w.Queue.ReturnUnsent(cleanup, lease))
 }
 
 func (w Worker) Run(ctx context.Context, report func(error)) {

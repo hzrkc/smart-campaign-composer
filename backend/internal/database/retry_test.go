@@ -108,7 +108,7 @@ func TestRetryBoundedAcrossRestarts(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			f, q := deliveryFixture(t)
 			onlyFirstJob(t, f)
-			w := delivery.Worker{Queue: q, Ready: func(context.Context) error { return nil }, Send: func(context.Context, delivery.Payload) delivery.Result {
+			w := delivery.Worker{Queue: q, Acquire: immediatePermit, Ready: func(context.Context) error { return nil }, Send: func(context.Context, delivery.Payload) delivery.Result {
 				if mode == "lost" {
 					return delivery.Result{Outcome: "unknown"}
 				}

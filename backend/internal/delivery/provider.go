@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"regexp"
 	"time"
 
@@ -18,7 +19,7 @@ var receiptID = regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 // private provider endpoint. Tests supply a loopback server.
 func NewSender(endpoint string) func(context.Context, Payload) Result {
 	client := &http.Client{
-		Transport:     &http.Transport{IdleConnTimeout: 30 * time.Second},
+		Transport:     &http.Transport{IdleConnTimeout: 30 * time.Second, ExpectContinueTimeout: time.Second},
 		Timeout:       3 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
@@ -37,6 +38,13 @@ func NewSender(endpoint string) func(context.Context, Payload) Result {
 		req.GetBody = nil
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Idempotency-Key", p.Key)
+		if p.onArrival != nil {
+			// The Go provider emits 100 Continue on its first body read, after
+			// recording arrival. Other servers keep the permit until Do returns.
+			req.Header.Set("Expect", "100-continue")
+			trace := &httptrace.ClientTrace{Got100Continue: p.onArrival}
+			req = req.WithContext(httptrace.WithClientTrace(req.Context(), trace))
+		}
 		resp, err := client.Do(req)
 		if err != nil {
 			return unknown
