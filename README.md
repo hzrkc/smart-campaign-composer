@@ -121,6 +121,8 @@ Invoke-RestMethod -Method Post -Uri $uri -ContentType 'application/json; charset
 
 The editor locks during submission and while the outcome is unknown. The browser keeps the retry key and request in memory only. Stay on the page until the outcome is known. A new key can create another campaign with identical copy.
 
+Approval uses `crypto.randomUUID()` for the idempotency key. Use a modern browser at the loopback URL above or HTTPS. If the browser cannot generate the key, approval stays locked and the editor explains why.
+
 ## Generate a draft
 
 `POST /api/drafts/generate` accepts one JSON field, `brief`. Use up to 8 KiB of nonblank UTF-8 text in a request up to 16 KiB. The API streams a proposal without persisting a campaign or authorizing a send. An interrupted stream shows an error and leaves the audience unset.
@@ -233,12 +235,22 @@ With Make installed, run `make test`. The backend runs `go vet ./...` before the
 
 Claude adapter tests use a local Go `httptest` server for HTTP requests, streamed responses, authentication failures, throttling, server errors, interruptions, timeouts and cancellation. The test service receives no Anthropic credentials and makes no live Claude requests.
 
+The [API end-to-end test](backend/internal/database/campaign_e2e_test.go) uses the HTTP router, PostgreSQL, Redis, the worker loop and an HTTP mock provider. A small, hand-checked audience exercises streaming, editing, validation, approval and progress. Another run rejects an invalid edit and a stale preview, then verifies frozen payloads, an opt-out and replay after lost responses against provider records.
+
 On hosts without Make, run the same commands directly from the repository root.
 
 ```sh
 docker compose up --build --attach backend-test --exit-code-from backend-test postgres-test redis-test backend-test
 docker compose run --rm --build --no-deps frontend-test
 ```
+
+### Optional browser tests
+
+Run `make test-e2e` with Docker Compose v2.24.4 or newer. The first run downloads a separate Playwright image. The regular `make test` target never builds that image. No host browser, Node installation or API key is needed.
+
+The [Chromium suite](tests/e2e/campaign.spec.js) runs the full application with Mock generation and synthetic delivery. It checks a reload during dispatch, the approved edit and final channel totals, invalid placeholders, Unicode length boundaries, city clarification and regeneration. Chromium shares the frontend's network namespace to use loopback without publishing a port.
+
+Reserve the Compose project name `smart-campaign-composer-e2e` for this target. It stops that project before and after each run and uses temporary database storage. Run one suite at a time. A failure saves a screenshot and trace under `tests/e2e/results/`, ignored by Git. The next browser run replaces these artifacts.
 
 ## Evaluate generated campaigns
 

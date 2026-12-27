@@ -1,0 +1,37 @@
+# Overlay for a separate Compose project. No published ports, saved data or live LLM.
+services:
+  postgres:
+    volumes: !reset []
+    tmpfs:
+      - /var/lib/postgresql/data
+  redis:
+    tmpfs:
+      - /data
+  api:
+    environment:
+      LLM_PROVIDER: mock
+      ANTHROPIC_API_KEY: ""
+      ANTHROPIC_MODEL: ""
+  mock-provider:
+    environment:
+      MOCK_PROVIDER_SCENARIO: success
+      MOCK_PROVIDER_DELAY_MS: "40"
+  frontend:
+    ports: !reset []
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5173/api/health').then(r => process.exit(r.ok ? 0 : 1))"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+  browser:
+    build: ./tests/e2e
+    # Use the same loopback origin as the local UI for crypto.randomUUID().
+    network_mode: service:frontend
+    depends_on:
+      frontend:
+        condition: service_healthy
+      worker:
+        condition: service_started
+    shm_size: 512mb
+    volumes:
+      - ./tests/e2e/results:/suite/results

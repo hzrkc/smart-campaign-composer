@@ -47,6 +47,16 @@ async function setup() {
   return { view, approve, preview, generate, review, confirm, button, init, key }
 }
 
+it('blocks approval with guidance when the origin cannot generate an idempotency key', async () => {
+  vi.stubGlobal('crypto', {})
+  const { view, approve, review } = await setup()
+  expect(view.text()).toContain('Approval requires a modern browser on localhost, 127.0.0.1 or HTTPS.')
+  expect(view.get('[aria-describedby="approval-help"]').attributes('disabled')).toBeDefined()
+  await review()
+  expect(view.find('dialog').exists()).toBe(false)
+  expect(approve).not.toHaveBeenCalled()
+})
+
 it('reviews the latest edited copy and sends only the confirmed draft and revision', async () => {
   const { view, approve, review, confirm, init, key } = await setup()
   await view.get('#sms').setValue('Merhaba {{first_name}} 👋')

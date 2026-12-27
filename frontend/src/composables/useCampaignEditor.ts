@@ -99,6 +99,9 @@ export function useCampaignEditor() {
       result.report.email.reachable !== audience.audience.email_reachable) {
       return 'Audience reach changed. Refresh the audience to check again.'
     }
+    if (typeof globalThis.crypto?.randomUUID !== 'function') {
+      return 'Approval requires a modern browser on localhost, 127.0.0.1 or HTTPS.'
+    }
     return ''
   })
   const canApprove = computed(() => !lockReason.value)

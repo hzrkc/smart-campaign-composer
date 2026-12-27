@@ -7,3 +7,4 @@ EVALUATION.md
 node_modules/
 dist/
 coverage/
+/tests/e2e/results/
