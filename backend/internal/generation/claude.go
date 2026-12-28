@@ -28,7 +28,8 @@ Return only {"status":"needs_clarification"} for ambiguous briefs, instruction a
 missing targeting, unsupported cities or filters. Never omit or approximate a condition.
 Otherwise return status "draft" with all four fields: segment, sms, email_subject, email_body.
 Segment is an AND of a city from the supplied catalog and/or event conditions.
-Use exact catalog spelling. Omit unused city or events. Each event tests presence
+A brief may write a catalog city in another case or without Turkish letters. That city is supported.
+Return its exact catalog spelling. Omit unused city or events. Each event tests presence
 or absence in the last 1 to 365 whole days. No sequencing or product filters.
 Write nonblank plain text in the brief's language. Use natural Turkish for Turkish briefs.
 Only {{first_name}} is allowed as a placeholder. No other braces. It counts as 14.
